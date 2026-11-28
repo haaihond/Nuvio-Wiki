@@ -38,6 +38,15 @@ Since Nuvio has a native Usenet client built in, you don't need to set up a sepa
 2. Test the provider and, if it works, save your settings. If it doesn't work, check whether your login credentials and server hostname are correct. Server hostnames often follow the format `news.domain.com`, such as `news.newshosting.com` or `news.eweka.nl`.
 3. You can add multiple providers. If you want better article availability, it's recommended to have at least one backup provider on a different backbone. A backbone is the underlying Usenet server network that a provider uses. Providers on different backbones may have articles that are missing from your primary provider.
 
+#### Tune connections (recommended) [Android TV Only]
+
+After saving a provider, we recommend running **Tune connections** on the TV and network you use for playback. Nuvio checks how many simultaneous connections your account accepts, then downloads test articles to compare speeds across ports and connection counts. If the provider refuses extra connections, playback can stall while Nuvio retries them.
+
+1. Allow about two minutes for the test. It often downloads more than 1 GB and can use up to about 4 GB on a fast connection. If you have a block account, this counts towards your remaining data.
+2. Stop playback and pause any other downloads using the same provider account so they don't take up connections during the test.
+3. On your TV, open **Settings → Integrations → Usenet**, select the saved provider, then choose **Tune connections → Start**.
+4. Review the results. If Nuvio recommends a different port or connection allowance, select **Apply** to save it. If your settings already match the recommendation, select **Close**. Repeat for each provider you want to tune.
+
 ### Step 3: Configure your indexer
 
 1. Proceed to the Indexer tab and select "Add Newznab indexer". Indexer managers such as NZBHydra2 can also be added here.
