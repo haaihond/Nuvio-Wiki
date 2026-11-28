@@ -38,6 +38,17 @@ Since Nuvio has a native Usenet client built in, you don't need to set up a sepa
 2. Test the provider and, if it works, save your settings. If it doesn't work, check whether your login credentials and server hostname are correct. Server hostnames often follow the format `news.domain.com`, such as `news.newshosting.com` or `news.eweka.nl`.
 3. You can add multiple providers. If you want better article availability, it's recommended to have at least one backup provider on a different backbone. A backbone is the underlying Usenet server network that a provider uses. Providers on different backbones may have articles that are missing from your primary provider.
 
+#### Tune your provider connections (recommended on Android TV)
+
+After saving your provider, **we recommend running Tune connections on the TV and network you use for playback**. Nuvio checks how many simultaneous connections your account accepts, then downloads test articles to compare speeds across ports and connection counts. This helps you choose settings that make good use of your connection and avoid playback stalls caused by the provider refusing extra connections.
+
+1. **Before you start**, allow about two minutes and check your data allowance. The test often downloads more than **1 GB** and can use up to about **4 GB** on a fast connection. If you have a prepaid block account, this comes out of your balance.
+2. Stop playback and pause any downloads on other devices that use the same provider account. Connections already in use can make the account limit appear lower than it is.
+3. On your TV, open **Settings → Integrations → Usenet**, select your saved provider, and choose **Tune connections → Start**.
+4. Review the recommended port and connection allowance. Select **Apply** to save the changes, or **Close** if Nuvio reports that your current settings are already the best choice.
+
+If you add a backup provider, choose one on a different *backbone* (the underlying Usenet server network) for better article availability. Run **Tune connections** separately for each provider, since each account can have a different connection limit.
+
 ### Step 3: Configure your indexer
 
 1. Proceed to the Indexer tab and select "Add Newznab indexer". Indexer managers such as NZBHydra2 can also be added here.
@@ -52,7 +63,7 @@ Since Nuvio has a native Usenet client built in, you don't need to set up a sepa
 
 You're all set! The page offers several other settings to tweak. These already have their own descriptions, so I won't go over them here.
 
-I'm the developer behind Nuvio's native Usenet engine and the author of this wiki. If you encounter a bug, have a feature request, have suggestions for the wiki, or simply have questions about Usenet or your setup, feel free to [hit me up on Discord](https://discord.com/users/1111319111977406557). I'm always happy to help, and feedback is more than welcome!
+I'm one of the two developers behind Nuvio's native Usenet engine and the author of this wiki. If you encounter a bug, have a feature request, have suggestions for the wiki, or simply have questions about Usenet or your setup, feel free to [hit me up on Discord](https://discord.com/users/1111319111977406557). I'm always happy to help, and feedback is more than welcome!
 
 If you're enjoying the Usenet integration and would like to support my work and its continued development, feel free to [buy me a coffee on Ko-fi](https://ko-fi.com/haaihond). It's entirely optional but greatly appreciated!
 
