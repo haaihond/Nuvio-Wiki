@@ -19,6 +19,7 @@ export const siteRoutes = {
   uiCustomization: '/settings/ui-and-customization',
   integrations: '/integrations/',
   debrid: '/integrations/debrid',
+  usenet: '/integrations/usenet',
   metadataTracking: '/integrations/tmdb-mdblist-trakt',
   trakt: '/integrations/trakt',
   troubleshooting: '/troubleshooting',

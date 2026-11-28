@@ -1,7 +1,7 @@
 # AIOStreams Usenet
 
 > [!IMPORTANT]
-> For streaming Usenet a selfhosted AIOStreams instance is required. Nuvio currently has native Usenet built in, which doesn't require selfhosting. Set it up here [placeholder].
+> For streaming Usenet a selfhosted AIOStreams instance is required. Nuvio currently has native Usenet built in, which doesn't require selfhosting. Follow the [native Usenet setup guide](./usenet.md).
 
 This doc is to help set up Usenet inside of Aiostreams. Before we jump straight in, however, I'll first give a short crash course on Usenet.
 If you are already familiar with Usenet, feel free to skip straight to the setup guide. If instead you want to learn more on usenet check out [the usenet subreddit and its wiki](https://www.reddit.com/r/usenet/)
@@ -57,7 +57,7 @@ If anything else goes wrong, take a look at the server logs that can be found on
 You're all set; below are some optional settings you can tweak. All of these are found on the dashboard.
 
 - **Max connections and Pipeline depth**
-  - Both of these are in the Usenet Providers settings. These two affect download speed from your Usenet Provider. I won't go in details what they do exactly. Just test what configuration works best for your specific network. There is a speedtest on this page to help you with exactly this.
+  - Both of these are in the Usenet Providers settings. These two affect download speed from your Usenet Provider. I won't go in details what they do exactly. Use the speed test in the AIOStreams dashboard under **Usenet → Providers** to see which configuration works best for your network.
 
 - **Multiple Usenet Providers**
   - On the Usenet Provider page, you can add multiple Usenet providers. Users use multiple Usenet providers across **different backbones** to fill up missing files from their primary provider. In Aiostreams, you can set a provider as backup. This will let Aiostreams prefer your primary provider for most traffic and only use the backup to fill up missing articles. This can be helpful if the backup provider has download limits or is a block account.

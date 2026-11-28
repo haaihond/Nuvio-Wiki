@@ -4,26 +4,31 @@ import { useData, useRoute } from 'vitepress'
 
 type SubmissionState = 'idle' | 'sending' | 'sent' | 'error'
 
-const STORAGE_PREFIX = 'nuvio-page-feedback:v1:'
+// Older clients could save the vote against the next page during navigation.
+const STORAGE_PREFIX = 'nuvio-page-feedback:v2:'
 const route = useRoute()
 const { page } = useData()
 const choice = ref<boolean | null>(null)
 const submissionState = ref<SubmissionState>('idle')
+const pendingVotes = new Map<string, boolean>()
 
 const isDutch = computed(() => route.path.startsWith('/nl/'))
 const pagePath = computed(() => route.path.split(/[?#]/, 1)[0] || '/')
+const voteLocked = computed(() => submissionState.value === 'sending' || submissionState.value === 'sent')
 
-function storageKey() {
-  return `${STORAGE_PREFIX}${pagePath.value}`
+function storageKey(path: string) {
+  return `${STORAGE_PREFIX}${path}`
 }
 
 function restoreVote() {
-  choice.value = null
-  submissionState.value = 'idle'
-  if (typeof window === 'undefined') return
+  const path = pagePath.value
+  const pendingVote = pendingVotes.get(path)
+  choice.value = pendingVote ?? null
+  submissionState.value = pendingVote === undefined ? 'idle' : 'sending'
+  if (pendingVote !== undefined || typeof window === 'undefined') return
 
   try {
-    const stored = window.localStorage.getItem(storageKey())
+    const stored = window.localStorage.getItem(storageKey(path))
     if (stored === 'yes' || stored === 'no') {
       choice.value = stored === 'yes'
       submissionState.value = 'sent'
@@ -34,8 +39,10 @@ function restoreVote() {
 }
 
 async function submitVote(helpful: boolean) {
-  if (submissionState.value === 'sending' || submissionState.value === 'sent') return
+  if (voteLocked.value) return
 
+  const path = pagePath.value
+  pendingVotes.set(path, helpful)
   choice.value = helpful
   submissionState.value = 'sending'
 
@@ -45,24 +52,26 @@ async function submitVote(helpful: boolean) {
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         helpful,
-        page: pagePath.value,
+        page: path,
         title: page.value.title
       })
     })
     if (!response.ok) throw new Error(`Feedback returned HTTP ${response.status}`)
 
-    submissionState.value = 'sent'
+    if (pagePath.value === path) submissionState.value = 'sent'
     try {
-      window.localStorage.setItem(storageKey(), helpful ? 'yes' : 'no')
+      window.localStorage.setItem(storageKey(path), helpful ? 'yes' : 'no')
     } catch {
       // The server has the vote even if storage is unavailable.
     }
   } catch {
-    submissionState.value = 'error'
+    if (pagePath.value === path) submissionState.value = 'error'
+  } finally {
+    pendingVotes.delete(path)
   }
 }
 
-watch(() => route.path, restoreVote)
+watch(pagePath, restoreVote)
 onMounted(restoreVote)
 </script>
 
@@ -73,7 +82,7 @@ onMounted(restoreVote)
       <strong id="page-feedback-title">
         {{ isDutch ? 'Was deze pagina nuttig?' : 'Was this page helpful?' }}
       </strong>
-      <p v-if="choice !== null" role="status" aria-live="polite">
+      <p v-if="submissionState === 'sent'" role="status" aria-live="polite">
         <template v-if="choice">
           {{ isDutch ? 'Fijn om te horen. Een ster geven is gratis, of steun het project via Ko-fi.' : 'Glad it helped. Consider supporting the project, starring the repo is free!' }}
         </template>
@@ -86,20 +95,32 @@ onMounted(restoreVote)
       </p>
     </div>
 
-    <div v-if="choice === null" class="page-feedback__actions" aria-label="Page feedback choices">
-      <button type="button" class="page-feedback__choice" @click="submitVote(true)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10v10H4V10h3Zm3 10V9l3-6c1.5.4 2.2 1.8 1.8 3.2L14.3 8H20c1.1 0 1.9 1 1.7 2.1l-1.3 7.5A3 3 0 0 1 17.5 20H10Z" /></svg>
-        {{ isDutch ? 'Ja' : 'Yes' }}
-      </button>
-      <button type="button" class="page-feedback__choice" @click="submitVote(false)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14V4H4v10h3Zm3-10v11l3 6c1.5-.4 2.2-1.8 1.8-3.2l-.5-1.8H20c1.1 0 1.9-1 1.7-2.1l-1.3-7.5A3 3 0 0 0 17.5 4H10Z" /></svg>
-        {{ isDutch ? 'Nee' : 'No' }}
-      </button>
-    </div>
+    <div class="page-feedback__actions">
+      <div class="page-feedback__choices" role="group" aria-labelledby="page-feedback-title">
+        <button
+          type="button"
+          class="page-feedback__choice"
+          :aria-pressed="choice === true"
+          :disabled="voteLocked"
+          @click="submitVote(true)"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10v10H4V10h3Zm3 10V9l3-6c1.5.4 2.2 1.8 1.8 3.2L14.3 8H20c1.1 0 1.9 1 1.7 2.1l-1.3 7.5A3 3 0 0 1 17.5 20H10Z" /></svg>
+          {{ isDutch ? 'Ja' : 'Yes' }}
+        </button>
+        <button
+          type="button"
+          class="page-feedback__choice"
+          :aria-pressed="choice === false"
+          :disabled="voteLocked"
+          @click="submitVote(false)"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14V4H4v10h3Zm3-10v11l3 6c1.5-.4 2.2-1.8 1.8-3.2l-.5-1.8H20c1.1 0 1.9-1 1.7-2.1l-1.3-7.5A3 3 0 0 0 17.5 4H10Z" /></svg>
+          {{ isDutch ? 'Nee' : 'No' }}
+        </button>
+      </div>
 
-    <div v-else class="page-feedback__response-actions">
       <a
-        v-if="choice"
+        v-if="submissionState === 'sent' && choice"
         class="page-feedback__star"
         href="https://github.com/haaihond/Nuvio-Wiki"
         target="_blank"
@@ -109,7 +130,7 @@ onMounted(restoreVote)
         {{ isDutch ? 'Geef een ster' : 'Star on GitHub' }}
       </a>
       <a
-        v-if="choice"
+        v-if="submissionState === 'sent' && choice"
         class="page-feedback__donate"
         href="https://ko-fi.com/haaihond"
         target="_blank"
@@ -177,7 +198,7 @@ onMounted(restoreVote)
 }
 
 .page-feedback__actions,
-.page-feedback__response-actions {
+.page-feedback__choices {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -209,11 +230,19 @@ onMounted(restoreVote)
   color: var(--vp-c-text-2);
 }
 
-.page-feedback__choice:hover {
+.page-feedback__choice:enabled:hover {
   border-color: var(--vp-c-text-3);
   background: var(--vp-c-bg-mute);
   color: var(--vp-c-text-1);
 }
+
+.page-feedback__choice[aria-pressed='true'] {
+  border-color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-text-1);
+}
+
+.page-feedback__choice:disabled { cursor: default; }
 
 .page-feedback__choice svg,
 .page-feedback__star svg,
@@ -287,7 +316,7 @@ onMounted(restoreVote)
   }
 
   .page-feedback__actions,
-  .page-feedback__response-actions { justify-content: flex-start; }
+  .page-feedback__choices { justify-content: flex-start; }
 
   .page-feedback__error { margin-top: -6px; }
 }

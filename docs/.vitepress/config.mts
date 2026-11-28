@@ -28,6 +28,7 @@ function buildNav(locale: WikiLocale): DefaultTheme.NavItem[] {
         { text: labels.player, link: localeLink(locale, siteRoutes.player) },
         { text: labels.integrations, link: localeLink(locale, siteRoutes.integrations) },
         { text: labels.debrid, link: localeLink(locale, siteRoutes.debrid) },
+        ...(locale.key === 'root' ? [{ text: 'Usenet', link: siteRoutes.usenet }] : []),
         { text: labels.metadataTracking, link: localeLink(locale, siteRoutes.metadataTracking) }
       ]
     },
@@ -145,6 +146,7 @@ function buildSidebar(locale: WikiLocale): DefaultTheme.SidebarItem[] {
       'tizen.md',
       'addons.md',
       'debrid.md',
+      'usenet.md',
       'tmdb-mdblist-trakt.md',
       'trakt.md',
       'player.md',
@@ -342,6 +344,10 @@ export default defineConfig({
           changeOrigin: true
         },
         '/api/setup-doctor': {
+          target: 'http://localhost:3001',
+          changeOrigin: true
+        },
+        '/api/page-feedback': {
           target: 'http://localhost:3001',
           changeOrigin: true
         },
