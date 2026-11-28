@@ -48,7 +48,7 @@ Since Nuvio has a native Usenet client built in, you don't need to set up a sepa
    - Verify that the indexer URL is entered correctly.
    - Check whether the API path is correct for your indexer. Some indexers, such as altHUB, may require a leading slash in the API path (e.g., `/api`).
 
-## Additional Usenet settings
+## Finally
 
 You're all set! The page offers several other settings to tweak. These already have their own descriptions, so I won't go over them here.
 
