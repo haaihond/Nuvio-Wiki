@@ -59,6 +59,18 @@ If you add a backup provider, choose one on a different *backbone* (the underlyi
    - Verify that the indexer URL is entered correctly.
    - Check whether the API path is correct for your indexer. Some indexers, such as altHUB, may require a leading slash in the API path (e.g., `/api`).
 
+### Customize how Usenet results look (optional) [Android TV Only]
+
+Starting with [NuvioTV 1.2.0-beta.5](https://github.com/NuvioMedia/NuvioTV/releases/tag/1.2.0-beta.5), you can use the Debrid name and description templates for built-in Usenet results. You can use the editor without a Debrid account.
+
+1. On your TV, go to **Settings → Integrations → Usenet → Search results** and turn on **Use Debrid formatting**. It is off by default.
+2. To edit the templates, return to **Settings → Integrations**, open **Connected Services**, and find **Formatting**. Under **Web editor**, select **Open web editor**.
+3. Scan the QR code on your phone, or open the address shown on the TV in a browser on a computer on the same network. Edits apply to all sources using those templates. Media servers use them when **Use for media servers** is enabled under **Formatting**.
+
+With the default templates, Usenet results use the Debrid layout. The **Instant** and **Ready** labels appear only on Debrid results. If a template produces no text, the result keeps its usual text.
+
+To switch just Usenet back to its usual layout, turn off **Use Debrid formatting**. To restore the default templates for all sources that use them, select **Reset formatting** under **Connected Services → Formatting**.
+
 ## Finally
 
 You're all set! The page offers several other settings to tweak. These already have their own descriptions, so I won't go over them here.
