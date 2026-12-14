@@ -334,6 +334,7 @@ const errors = reactive({
   torboxApiKey: '',
   aiostreamsPassword: '',
   penguplayAuth: '',
+  penguplayCreate: '',
   customCatalogUrl: '',
   profiles: ''
 })
@@ -352,7 +353,7 @@ const profilesLoaded = ref(false)
 const showNuvioPassword = ref(false)
 const showTorboxApiKey = ref(false)
 const turnstileContainer = ref<HTMLElement | null>(null)
-const turnstileToken = ref('')
+const turnstileReady = ref(false)
 const turnstileLoading = ref(false)
 const penguplayCreateBusy = ref(false)
 const progressMessage = ref('Starting...')
@@ -467,11 +468,13 @@ const resultConfigureUrl = computed(() => result.value?.setupPath === 'https'
   : result.value?.aiostreamsConfigureUrl || '')
 
 const penguplayConnected = computed(() => form.penguplayReceipt.length >= 32)
-const penguplayCheckComplete = computed(() => penguplayConnected.value || Boolean(turnstileToken.value))
+const penguplayCheckComplete = computed(() => penguplayConnected.value || turnstileReady.value)
 let turnstileWidgetId: string | null = null
 
 interface TurnstileApi {
   render: (container: HTMLElement, options: Record<string, unknown>) => string
+  getResponse: (widgetId: string) => string | undefined
+  isExpired: (widgetId: string) => boolean
   reset: (widgetId?: string) => void
   remove: (widgetId: string) => void
 }
@@ -576,11 +579,12 @@ function removeTurnstileWidget() {
     }
   }
   turnstileWidgetId = null
+  turnstileReady.value = false
 }
 
 function resetPenguplayConnection() {
   removeTurnstileWidget()
-  turnstileToken.value = ''
+  errors.penguplayCreate = ''
   turnstileLoading.value = false
   penguplayCreateBusy.value = false
   form.penguplayReceipt = ''
@@ -650,15 +654,15 @@ async function renderPenguplayChallenge() {
       theme: 'auto',
       size: 'flexible',
       callback: (token: string) => {
-        turnstileToken.value = token
+        turnstileReady.value = Boolean(token)
         errors.penguplayAuth = ''
       },
       'expired-callback': () => {
-        turnstileToken.value = ''
+        turnstileReady.value = false
         errors.penguplayAuth = t.value.penguExpired
       },
       'error-callback': () => {
-        turnstileToken.value = ''
+        turnstileReady.value = false
         errors.penguplayAuth = t.value.penguLoadError
       }
     })
@@ -670,24 +674,28 @@ async function renderPenguplayChallenge() {
 }
 
 function resetTurnstileChallenge() {
-  turnstileToken.value = ''
+  turnstileReady.value = false
   if (turnstileWidgetId && window.turnstile) window.turnstile.reset(turnstileWidgetId)
 }
 
 async function createPenguplayConnection(): Promise<boolean> {
   if (penguplayConnected.value) return true
-  if (!turnstileToken.value) {
-    errors.penguplayAuth = t.value.penguManifestError
-    return false
-  }
-
   penguplayCreateBusy.value = true
-  errors.penguplayAuth = ''
   try {
+    // The widget may have expired or refreshed while the tab was in the background.
+    const token = turnstileWidgetId && window.turnstile && !window.turnstile.isExpired(turnstileWidgetId)
+      ? window.turnstile.getResponse(turnstileWidgetId)
+      : ''
+    if (!token) {
+      errors.penguplayAuth = t.value.penguExpired
+      resetTurnstileChallenge()
+      return false
+    }
+
     const response = await fetch(withBase('/api/penguplay/create'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ turnstileToken: turnstileToken.value })
+      body: JSON.stringify({ turnstileToken: token })
     })
     const data = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(data?.error || 'PenguPlay could not be created.')
@@ -696,11 +704,11 @@ async function createPenguplayConnection(): Promise<boolean> {
     }
 
     form.penguplayReceipt = data.receipt
-    turnstileToken.value = ''
     removeTurnstileWidget()
     return true
   } catch (error: any) {
-    errors.penguplayAuth = error.message || 'PenguPlay could not be created.'
+    // A new widget success must not erase a server error before the user can read it.
+    errors.penguplayCreate = error.message || 'PenguPlay could not be created.'
     resetTurnstileChallenge()
     return false
   } finally {
@@ -784,6 +792,7 @@ function openWizardPage(page: WizardPage) {
 }
 
 async function goNext() {
+  if (penguplayCreateBusy.value) return
   clearErrors()
   globalError.value = null
   const invalidField = validatePage(currentPage.value)
@@ -811,7 +820,6 @@ function goBack() {
   globalError.value = null
   if (currentPage.value === 'penguplay' && !penguplayConnected.value) {
     removeTurnstileWidget()
-    turnstileToken.value = ''
   }
   if (formPage.value === 0) {
     changePath()
@@ -973,7 +981,6 @@ async function submitSetup() {
       openWizardPage('torbox')
     } else if (step === 'penguplay') {
       form.penguplayReceipt = ''
-      turnstileToken.value = ''
       removeTurnstileWidget()
       errors.penguplayAuth = errMsg
       lastErrorField.value = 'penguplayAuth'
@@ -1183,11 +1190,14 @@ async function submitSetup() {
                       <small>{{ penguplayConnected ? t.penguConnectedDesc : t.penguHumanCheckDesc }}</small>
                     </span>
                   </div>
-                  <div v-if="!penguplayConnected" id="penguplayAuth" ref="turnstileContainer" class="turnstile-slot">
+                  <div v-if="!penguplayConnected" class="turnstile-slot">
                     <span v-if="turnstileLoading">{{ t.penguChecking }}</span>
+                    <div id="penguplayAuth" ref="turnstileContainer"></div>
                   </div>
                 </div>
-                <small v-if="errors.penguplayAuth" class="human-check-error" role="alert">{{ errors.penguplayAuth }}</small>
+                <small v-if="errors.penguplayCreate || errors.penguplayAuth" class="human-check-error" role="alert">
+                  {{ errors.penguplayCreate || errors.penguplayAuth }}
+                </small>
                 <p class="page-note page-note--private">{{ t.privacyFree }}</p>
               </template>
 
@@ -1206,7 +1216,7 @@ async function submitSetup() {
           </section>
 
           <footer class="wizard-footer">
-            <button class="secondary-action" type="button" @click="goBack">{{ t.back }}</button>
+            <button class="secondary-action" type="button" :disabled="penguplayCreateBusy" @click="goBack">{{ t.back }}</button>
             <button class="primary-action" type="submit" :disabled="isSubmitting || profilesLoading || penguplayCreateBusy || (currentPage === 'penguplay' && !penguplayCheckComplete)">
               {{ profilesLoading ? t.profilesLoading : (penguplayCreateBusy ? t.penguVerifying : (currentPage === 'review' ? (setupPath === 'https' ? t.submitFree : t.submitPaid) : t.continue)) }}
               <svg v-if="currentPage !== 'review'" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M12 6l4 4-4 4" /></svg>
@@ -1359,6 +1369,7 @@ async function submitSetup() {
 .human-check-mark { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 1px solid var(--vp-c-divider); border-radius: 9px; background: var(--vp-c-bg-soft); color: var(--vp-c-brand-1); }
 .human-check-mark svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
 .turnstile-slot { display: grid; min-height: 65px; place-items: center; overflow: hidden; }
+.turnstile-slot > div { width: 100%; }
 .turnstile-slot > span { color: var(--vp-c-text-3); font-size: 10px; }
 .human-check-error { display: block; margin-top: -5px; color: var(--vp-c-danger-1); font-size: 10px; line-height: 1.45; }
 .matching-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

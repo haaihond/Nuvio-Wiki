@@ -126,6 +126,26 @@ the hostname from `ALLOWED_ORIGIN`. The creation key, returned access token, and
 addon URL stay on the server. The browser receives only a short-lived, one-time
 receipt that is exchanged when the user starts the installation.
 
+### If the widget succeeds but Continue fails
+
+A green check means the browser received a token, not that the server verified
+it. Quickstart reads the current widget response on Continue. The server
+[retries Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)
+once on a network timeout, connection failure, HTTP 5xx or Cloudflare
+`internal-error`, with the same idempotency key and a five-second timeout per
+attempt. It never retries PenguPlay account creation.
+
+Check the server log for `[PenguPlay] Human verification failed:`:
+
+- `timeout-or-duplicate` or `invalid-input-response`: retry with a fresh check.
+  Tokens expire after five minutes and are single-use.
+- `invalid-input-secret` or `missing-input-secret`: check the server secret
+  belongs to the deployed widget. Do not send keys or tokens in issue reports.
+- `unexpected hostname` or `unexpected action`: confirm the public hostname
+  matches `ALLOWED_ORIGIN` and the deployed widget uses `penguplay-create`.
+- Network or service errors: check outbound HTTPS connectivity to
+  `challenges.cloudflare.com` and Cloudflare's service status.
+
 ## Roll back to explicit context caching
 
 The previous cache implementation remains intact. Set this environment variable

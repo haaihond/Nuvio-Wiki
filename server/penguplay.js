@@ -1,4 +1,5 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export const PENGUPLAY_CREATE_USER_URL = 'https://pengu.uk/api/create_user';
 export const TURNSTILE_SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
@@ -94,6 +95,49 @@ export function createPenguplayResultStore({
   return { consume, issue, read };
 }
 
+const TOKEN_ERRORS = new Set(['missing-input-response', 'invalid-input-response', 'timeout-or-duplicate']);
+const SERVICE_ERRORS = new Set(['missing-input-secret', 'invalid-input-secret', 'bad-request', 'internal-error']);
+
+export class TurnstileError extends Error {
+  constructor(reason, retryable = false) {
+    super(`Turnstile verification failed: ${reason}`);
+    this.reason = reason;
+    this.retryable = retryable;
+    this.rejected = TOKEN_ERRORS.has(reason) || reason === 'unexpected action' || reason === 'unexpected hostname';
+  }
+}
+
+async function requestSiteverify(url, body, fetchImpl) {
+  let response;
+  let data;
+  try {
+    response = await fetchImpl(url, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body,
+      signal: AbortSignal.timeout(5_000)
+    });
+    data = parseJsonResponse(await response.text());
+  } catch {
+    throw new TurnstileError('network error or timeout', true);
+  }
+
+  // Never log arbitrary provider text or retry a definitive token rejection.
+  const codes = data?.['error-codes'] ?? [];
+  if (!Array.isArray(codes)) throw new TurnstileError('invalid response');
+  if (codes.length) {
+    const code = codes.length === 1 ? codes[0] : null;
+    if (!TOKEN_ERRORS.has(code) && !SERVICE_ERRORS.has(code)) throw new TurnstileError('unknown error');
+    throw new TurnstileError(code, code === 'internal-error' && (response.ok || response.status >= 500));
+  }
+  if (!response.ok) throw new TurnstileError(`HTTP ${response.status}`, response.status >= 500);
+  if (data?.success !== true) throw new TurnstileError('invalid response');
+  return data;
+}
+
 export async function verifyTurnstileToken({
   secretKey,
   token,
@@ -110,29 +154,25 @@ export async function verifyTurnstileToken({
 
   const body = new URLSearchParams({
     secret: requiredString(secretKey, 'Turnstile secret key'),
-    response: requiredString(token, 'Turnstile response token')
+    response: requiredString(token, 'Turnstile response token'),
+    idempotency_key: randomUUID()
   });
   if (typeof remoteIp === 'string' && remoteIp.trim()) body.set('remoteip', remoteIp.trim());
 
-  const response = await fetchImpl(url, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/x-www-form-urlencoded'
-    },
-    body: body.toString()
-  });
+  // A dropped response can mean the one-time token was already redeemed.
+  // Retry only Siteverify, once, with the same UUID. Never retry account creation.
+  const verify = () => requestSiteverify(url, body.toString(), fetchImpl);
+  let data;
+  try {
+    data = await verify();
+  } catch (error) {
+    if (!(error instanceof TurnstileError) || !error.retryable) throw error;
+    await delay(250);
+    data = await verify();
+  }
 
-  const text = await response.text();
-  const data = parseJsonResponse(text);
-  if (!response.ok) {
-    throw new Error(`Turnstile verification failed: ${responseDetail(data, response.statusText || `HTTP ${response.status}`)}`);
-  }
-  if (!data?.success) {
-    throw new Error(`Turnstile verification failed: ${responseDetail(data, 'challenge rejected')}`);
-  }
   if (expectedAction && data.action !== expectedAction) {
-    throw new Error('Turnstile verification returned an unexpected action.');
+    throw new TurnstileError('unexpected action');
   }
 
   const allowedHostnames = new Set(
@@ -142,7 +182,7 @@ export async function verifyTurnstileToken({
   );
   const responseHostname = normalizeHostname(data.hostname);
   if (allowedHostnames.size > 0 && !allowedHostnames.has(responseHostname)) {
-    throw new Error('Turnstile verification returned an unexpected hostname.');
+    throw new TurnstileError('unexpected hostname');
   }
 
   return data;
