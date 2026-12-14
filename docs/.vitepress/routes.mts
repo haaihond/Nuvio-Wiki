@@ -8,6 +8,7 @@ export const siteRoutes = {
   androidTV: '/installation/android-tv',
   androidMobile: '/installation/android-mobile',
   windows: '/installation/windows',
+  linux: '/installation/linux',
   macos: '/installation/macos',
   ios: '/installation/ios',
   webos: '/installation/webos',

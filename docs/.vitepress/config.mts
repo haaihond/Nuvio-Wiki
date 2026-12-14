@@ -140,6 +140,7 @@ function buildSidebar(locale: WikiLocale): DefaultTheme.SidebarItem[] {
       'android-tv.md',
       'android-mobile.md',
       'windows.md',
+      'linux.md',
       'macos.md',
       'ios.md',
       'webos.md',
