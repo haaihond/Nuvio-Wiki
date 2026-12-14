@@ -5,6 +5,7 @@ import {
   createPenguplayUser,
   PENGUPLAY_CREATE_USER_URL,
   TURNSTILE_SITEVERIFY_URL,
+  TurnstileError,
   verifyTurnstileToken
 } from './penguplay.js';
 
@@ -60,7 +61,9 @@ test('verifies Turnstile server-side with the visitor IP, action, and hostname',
 
   assert.equal(request.url, TURNSTILE_SITEVERIFY_URL);
   assert.equal(request.options.method, 'POST');
-  assert.deepEqual(Object.fromEntries(new URLSearchParams(request.options.body)), {
+  const { idempotency_key, ...fields } = Object.fromEntries(new URLSearchParams(request.options.body));
+  assert.match(idempotency_key, /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/);
+  assert.deepEqual(fields, {
     secret: 'turnstile-secret',
     response: 'browser-token',
     remoteip: '203.0.113.12'
@@ -68,29 +71,73 @@ test('verifies Turnstile server-side with the visitor IP, action, and hostname',
   assert.equal(result.success, true);
 });
 
-test('rejects failed Turnstile challenges and mismatched metadata', async () => {
-  await assert.rejects(
-    verifyTurnstileToken({
-      secretKey: 'secret',
-      token: 'token',
-      fetchImpl: async () => jsonResponse({ success: false, 'error-codes': ['timeout-or-duplicate'] })
-    }),
-    /timeout-or-duplicate/
-  );
+const verification = { secretKey: 'secret', token: 'token', expectedHostnames: ['nuvio.wiki'] };
+const valid = { success: true, action: 'penguplay-create', hostname: 'nuvio.wiki' };
 
-  await assert.rejects(
-    verifyTurnstileToken({
-      secretKey: 'secret',
-      token: 'token',
-      expectedHostnames: ['nuvio.wiki'],
-      fetchImpl: async () => jsonResponse({
-        success: true,
-        action: 'penguplay-create',
-        hostname: 'example.com'
-      })
-    }),
-    /unexpected hostname/
-  );
+test('retries transient Siteverify failures with the same UUID and a fresh timeout', async () => {
+  const keys = new Set();
+  for (const fail of [
+    () => { throw new TypeError('connection lost'); },
+    () => jsonResponse({}, { ok: false, status: 503 }),
+    () => jsonResponse({ success: false, 'error-codes': ['internal-error'] })
+  ]) {
+    const attempts = [];
+    const result = await verifyTurnstileToken({
+      ...verification,
+      fetchImpl: async (_url, options) => {
+        attempts.push(options);
+        return attempts.length === 1 ? fail() : jsonResponse(valid);
+      }
+    });
+    assert.equal(result.success, true);
+    assert.equal(attempts.length, 2);
+    assert.equal(attempts[0].body, attempts[1].body);
+    assert.ok(attempts[0].signal instanceof AbortSignal);
+    assert.notEqual(attempts[0].signal, attempts[1].signal);
+    keys.add(new URLSearchParams(attempts[0].body).get('idempotency_key'));
+  }
+  assert.equal(keys.size, 3, 'independent verifications must use different keys');
+});
+
+test('stops after one retry and validates the retry response too', async () => {
+  for (const second of [
+    { success: false, 'error-codes': ['internal-error'] },
+    { ...valid, hostname: 'example.com' },
+    { ...valid, action: 'different' }
+  ]) {
+    let calls = 0;
+    await assert.rejects(verifyTurnstileToken({
+      ...verification,
+      fetchImpl: async () => {
+        if (++calls === 1) throw new DOMException('timeout', 'TimeoutError');
+        return jsonResponse(second);
+      }
+    }), TurnstileError);
+    assert.equal(calls, 2);
+  }
+});
+
+test('fails closed without retrying rejected tokens, configuration errors or malformed replies', async () => {
+  for (const [data, reason, rejected] of [
+    [{ success: false, 'error-codes': ['timeout-or-duplicate'] }, 'timeout-or-duplicate', true],
+    [{ success: false, 'error-codes': ['invalid-input-response'] }, 'invalid-input-response', true],
+    [{ ...valid, hostname: 'example.com' }, 'unexpected hostname', true],
+    [{ ...valid, action: 'different' }, 'unexpected action', true],
+    [{ success: false, 'error-codes': ['invalid-input-secret'] }, 'invalid-input-secret', false],
+    [{ ...valid, success: 'false' }, 'invalid response', false],
+    [{ ...valid, 'error-codes': ['private upstream text'] }, 'unknown error', false],
+    [{ success: false, 'error-codes': ['internal-error', 'invalid-input-response'] }, 'unknown error', false]
+  ]) {
+    let calls = 0;
+    await assert.rejects(verifyTurnstileToken({
+      ...verification,
+      fetchImpl: async () => {
+        calls++;
+        return jsonResponse(data);
+      }
+    }), { reason, rejected, retryable: false });
+    assert.equal(calls, 1);
+  }
 });
 
 test('creates a PenguPlay user server-to-server and receives the addon URL', async () => {

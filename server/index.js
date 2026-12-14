@@ -30,6 +30,7 @@ import {
 import {
   createPenguplayResultStore,
   createPenguplayUser,
+  TurnstileError,
   verifyTurnstileToken
 } from './penguplay.js';
 import {
@@ -928,24 +929,26 @@ app.post('/api/penguplay/create', penguplayCreateLimiter, async (req, res) => {
     return res.status(400).json({ error: 'Complete the human check, then try again.' });
   }
 
-  let expectedHostname = '';
   try {
-    expectedHostname = new URL(ALLOWED_ORIGIN).hostname;
-  } catch {
-    // Turnstile still validates its configured hostname when ALLOWED_ORIGIN is invalid.
-  }
-
-  try {
+    const expectedHostname = URL.parse(ALLOWED_ORIGIN)?.hostname;
+    if (!expectedHostname) throw new TurnstileError('invalid ALLOWED_ORIGIN');
     await verifyTurnstileToken({
       secretKey,
       token,
       remoteIp: req.ip,
       expectedAction: 'penguplay-create',
-      expectedHostnames: expectedHostname ? [expectedHostname] : []
+      expectedHostnames: [expectedHostname]
     });
   } catch (error) {
-    console.warn('[PenguPlay] Human verification failed:', error.message || error);
-    return res.status(400).json({ error: 'The human check did not pass. Please try it again.' });
+    const failure = error instanceof TurnstileError ? error : new TurnstileError('unexpected error');
+    console.warn('[PenguPlay] Human verification failed:', failure.reason);
+    if (!failure.rejected) {
+      return res.status(503).json({ error: 'Human verification is temporarily unavailable. Please try again later.' });
+    }
+    if (failure.reason === 'timeout-or-duplicate') {
+      return res.status(400).json({ error: 'The previous check expired or was already used. Complete the new check, then select Continue.' });
+    }
+    return res.status(400).json({ error: 'The previous check could not be verified. Complete the new check, then select Continue.' });
   }
 
   try {
