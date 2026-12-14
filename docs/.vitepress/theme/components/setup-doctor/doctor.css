@@ -1,0 +1,384 @@
+.setup-doctor {
+  --doctor-ink: var(--vp-c-brand-1);
+  --doctor-wash: color-mix(in srgb, var(--doctor-ink) 8%, var(--vp-c-bg-elv));
+  --doctor-line: color-mix(in srgb, var(--doctor-ink) 32%, var(--vp-c-border));
+  --doctor-shadow: 0 1px 3px rgb(0 0 0 / 4%);
+  width: min(1032px, 100%);
+  margin: 0 auto;
+  padding: clamp(32px, 4vw, 56px) clamp(28px, 4vw, 52px) 40px;
+  color: var(--vp-c-text-1);
+  container: doctor / inline-size;
+  scroll-margin-top: var(--nuvio-mobile-header-height, 0px);
+}
+.setup-doctor :is(h1, h2, h3, p, ol) { margin: 0; }
+.setup-doctor :is(button, input, select, textarea) { font: inherit; color: inherit; }
+.setup-doctor :is(button, a, select) { -webkit-tap-highlight-color: transparent; }
+.setup-doctor :deep(:is(a, button, select, input, textarea):focus-visible) {
+  outline: 3px solid var(--doctor-ink);
+  outline-offset: 3px;
+}
+.setup-doctor a { color: var(--doctor-ink); font-weight: 550; text-underline-offset: 3px; }
+.setup-doctor a:hover { text-decoration: underline; }
+.setup-doctor svg { flex: none; }
+.setup-doctor h2 {
+  font-size: clamp(26px, 3.5cqi, 33px);
+  font-weight: 680;
+  letter-spacing: -.038em;
+  line-height: 1.18;
+  text-wrap: balance;
+  outline: none;
+}
+.setup-doctor .lead {
+  margin-top: 10px;
+  color: var(--vp-c-text-2);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.doctor-heading, .header-links, .header-links a, .wordmark, .progress ol, .progress li, .progress button,
+.issue-heading, .device-link, .category-select, .categories button, .search, .issue, .answer, .review-row,
+.controls, .text-action, .result-actions, .result-actions a, .release-link, .doctor-footer, .doctor-footer a,
+.hint-link, .privacy, .prescription li {
+  display: flex;
+  align-items: center;
+}
+.doctor-heading, .issue-heading, .controls, .doctor-footer, .result-actions, .issue, .answer { justify-content: space-between; }
+.wordmark { gap: 13px; }
+.logo { width: 44px; height: 44px; }
+.wordmark h1 {
+  font-size: 30px;
+  font-weight: 720;
+  line-height: 1.15;
+  letter-spacing: -.048em;
+}
+.header-links { gap: 24px; }
+.header-links a, .doctor-footer a, .setup-doctor .text-action {
+  min-height: 44px;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--vp-c-text-2);
+}
+.header-links a:hover, .doctor-footer a:hover, .setup-doctor .text-action:hover {
+  text-decoration: none;
+  color: var(--doctor-ink);
+}
+.header-links a svg:last-child, .doctor-footer a svg, .result-actions a svg, .release-link svg { width: 15px; height: 15px; }
+.progress { margin: 32px 0 38px; }
+.progress ol { list-style: none; padding: 0; }
+.progress li:not(:last-child) { flex: 1; }
+.progress li:not(:last-child)::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background-color: var(--vp-c-border);
+  margin: 0 clamp(12px, 2.5cqi, 24px);
+}
+.progress li.complete::after { background-color: var(--doctor-line); }
+.progress button {
+  min-height: 44px;
+  gap: 9px;
+  color: var(--vp-c-text-2);
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 540;
+}
+.progress button:disabled { cursor: default; }
+.progress .current button, .progress button:enabled:hover { color: var(--doctor-ink); }
+.progress .current button { font-weight: 680; }
+.step-number, .prescription li > span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 630;
+  line-height: 1;
+  background: var(--vp-c-bg-elv);
+}
+.current .step-number {
+  background: var(--doctor-ink);
+  border-color: var(--doctor-ink);
+  box-shadow: 0 0 0 4px var(--vp-c-brand-soft);
+  color: var(--vp-c-bg);
+}
+.complete .step-number, .prescription li > span { background: var(--doctor-wash); border-color: transparent; color: var(--doctor-ink); }
+.step-number svg { width: 16px; height: 16px; stroke-width: 2.5; }
+
+.devices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 15px;
+  margin-top: 26px;
+}
+.device, .answer, .issue-list, .review, .prescription, .search, .empty {
+  border: 1px solid var(--vp-c-border);
+  border-radius: 16px;
+  background: var(--vp-c-bg-elv);
+  box-shadow: var(--doctor-shadow);
+}
+.device {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 170px;
+  gap: 3px;
+  padding: 18px 8px;
+  text-align: center;
+}
+.device .device-art {
+  width: 105px;
+  height: auto;
+  margin-bottom: 9px;
+  filter: drop-shadow(0 4px 3px rgb(15 12 49 / 9%));
+}
+.device strong, .issue strong { font-size: 16px; font-weight: 640; letter-spacing: -.018em; line-height: 1.4; }
+.device span, .issue small { color: var(--vp-c-text-2); font-size: 13px; line-height: 1.45; }
+.selected-mark { position: absolute; top: 14px; right: 14px; color: var(--doctor-ink); }
+.device[aria-current="true"], .answer[aria-current="true"] { border-color: var(--doctor-ink); background: var(--doctor-wash); }
+.hint-link, .privacy {
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--vp-c-text-2);
+}
+.hint-link svg, .privacy svg { width: 17px; }
+.setup-doctor .hint-link { margin-top: 23px; }
+.setup-doctor .privacy { margin-top: 16px; }
+.issue-heading { gap: 12px; }
+.setup-doctor .device-link {
+  min-height: 44px;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 580;
+  white-space: nowrap;
+}
+.device-link .device-art { width: 45px; }
+.device-link svg:last-child, .review-row svg:last-child { width: 15px; height: 15px; color: var(--vp-c-text-2); }
+.device-link:hover, .review-row:hover strong, .review-row:hover svg:last-child { color: var(--doctor-ink); }
+
+.issue-picker, .workspace {
+  display: grid;
+  align-items: start;
+  gap: clamp(24px, 4cqi, 44px);
+}
+.issue-picker { margin-top: 24px; grid-template-columns: 220px minmax(0, 1fr); }
+.categories, .answers { display: grid; }
+.categories { gap: 4px; }
+.categories button {
+  min-height: 46px;
+  padding: 10px 12px;
+  gap: 12px;
+  border-radius: 10px;
+  text-align: left;
+  font-size: 14px;
+  color: var(--vp-c-text-2);
+  font-weight: 550;
+}
+.categories button:hover { background: var(--vp-c-bg-soft); }
+.categories button[aria-pressed='true'] { background: var(--vp-c-brand-soft); color: var(--doctor-ink); font-weight: 650; }
+.category-select { display: none; }
+.search {
+  gap: 10px;
+  padding: 0 14px;
+  min-height: 48px;
+  color: var(--vp-c-text-2);
+  border-radius: 12px;
+}
+.search input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 46px;
+  color: var(--vp-c-text-1);
+  background: transparent;
+  font-size: 15px;
+}
+.search input::placeholder { color: var(--vp-c-text-2); opacity: 1; }
+.search input::-webkit-search-cancel-button { display: none; }
+.search:focus-within { outline: 2px solid var(--doctor-ink); outline-offset: 2px; }
+.setup-doctor .search input:focus-visible { outline: none; }
+.search button { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -12px; }
+.setup-doctor .match-count, .setup-doctor .contact {
+  margin-top: 16px;
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.empty { padding: 28px; margin-top: 14px; }
+.empty h3, .review h3 { font-weight: 650; }
+.empty p { font-size: 14px; margin-top: 6px; color: var(--vp-c-text-2); }
+.empty .text-action { color: var(--doctor-ink); }
+.issue-list { margin-top: 14px; }
+.issue, .answer { width: 100%; gap: 18px; text-align: left; }
+.issue { padding: 14px 18px; }
+.issue:first-child, .review-row:first-of-type { border-radius: 15px 15px 0 0; }
+.issue:last-child, .review-row:last-of-type { border-radius: 0 0 15px 15px; }
+.issue:only-child { border-radius: 15px; }
+.issue + .issue, .review-row + .review-row { border-top: 1px solid var(--vp-c-divider); }
+.issue strong, .issue small, .review-row small, .review-row strong { display: block; }
+.issue small { margin-top: 2px; }
+.issue > svg, .answer > svg { width: 17px; color: var(--vp-c-text-2); }
+.issue[aria-current="true"], .issue[aria-current="true"] svg, .answer[aria-current="true"] svg { color: var(--doctor-ink); }
+.issue[aria-current="true"] { background: var(--doctor-wash); }
+
+.workspace { grid-template-columns: minmax(0, 1fr) clamp(224px, 30cqi, 288px); }
+.answers { gap: 11px; margin-top: 24px; }
+.setup-doctor .answer {
+  min-height: 60px;
+  padding: 15px 18px;
+  border-radius: 13px;
+  font-size: 15px;
+  line-height: 1.45;
+  letter-spacing: -.01em;
+  font-weight: 560;
+}
+.review { padding: 18px 18px 0; }
+.review h3 { padding-bottom: 5px; font-size: 16px; letter-spacing: -.02em; }
+.review-row {
+  gap: 9px;
+  width: 100%;
+  padding: 15px 0;
+  text-align: left;
+}
+.review-row > span { flex: 1; }
+.review-row .device-art { width: 51px; }
+.review-row small, .review-row strong { line-height: 1.5; }
+.review-row small { font-size: 12px; color: var(--vp-c-text-2); }
+.review-row strong { margin-top: 2px; font-size: 14px; font-weight: 590; }
+.prescription { margin-top: 22px; padding: 22px; }
+.prescription ol { display: grid; padding: 0; list-style: none; gap: 20px; }
+.prescription li { align-items: flex-start; gap: 14px; font-size: 15px; line-height: 1.67; }
+.prescription li > span { margin-top: -1px; }
+.result-actions {
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--vp-c-divider);
+}
+.result-actions a, .release-link { gap: 6px; min-height: 44px; font-size: 14px; line-height: 1.5; }
+.text-action svg { width: 17px; height: 17px; }
+.manual-copy { display: block; font-size: 14px; }
+.manual-copy textarea { width: 100%; padding: 8px; border: 1px solid var(--vp-c-border); border-radius: 8px; }
+.controls { gap: 16px; margin-top: 18px; }
+.doctor-footer {
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 32px;
+  padding-top: 20px;
+  border-top: 1px solid var(--vp-c-border);
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.doctor-footer a { display: none; font-size: 13px; }
+@media (hover: hover) {
+  .device:hover, .answer:hover {
+    border-color: var(--doctor-line);
+    box-shadow: 0 4px 16px rgb(60 24 126 / 8%);
+    background: var(--doctor-wash);
+  }
+  .device:hover .device-art { transform: translateY(-3px); }
+  .issue:hover { background: var(--doctor-wash); }
+  .issue:hover svg, .answer:hover svg { color: var(--doctor-ink); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .device, .answer, .issue { transition: background-color .15s, border-color .15s, box-shadow .15s; }
+  .device .device-art { transition: transform .18s ease; }
+}
+@container doctor (max-width: 730px) {
+  .devices { gap: 10px; }
+  .device { min-height: 150px; }
+  .device .device-art { width: 90px; }
+  .device strong { font-size: 14px; }
+  .device span { font-size: 12px; }
+  .issue-picker { grid-template-columns: 180px minmax(0, 1fr); gap: 16px; }
+  .categories button { gap: 8px; padding: 8px; font-size: 13px; }
+  .workspace { grid-template-columns: minmax(0, 1fr) 205px; gap: 18px; }
+  .review { padding: 14px 14px 0; }
+}
+@container doctor (max-width: 610px) {
+  .wordmark { gap: 9px; }
+  .logo { width: 36px; height: 36px; }
+  .wordmark h1 { font-size: 24px; }
+  .header-links a { font-size: 13px; gap: 5px; }
+  .header-links a:last-child, .header-links a svg:last-child { display: none; }
+  .doctor-footer a { display: flex; }
+  .progress { margin: 20px 0 25px; }
+  .progress ol { justify-content: space-between; align-items: flex-start; }
+  .progress li, .progress li:not(:last-child) { position: relative; flex: 1; justify-content: center; }
+  .progress li:not(:last-child)::after {
+    position: absolute;
+    top: 13px;
+    left: calc(50% + 22px);
+    width: calc(100% - 44px);
+    margin: 0;
+  }
+  .progress button { min-width: 44px; flex-direction: column; font-size: 12px; gap: 7px; }
+  .step-number { width: 26px; height: 26px; font-size: 12px; }
+  .setup-doctor h2 { font-size: 24px; }
+  .setup-doctor .lead { font-size: 14px; line-height: 1.5; margin-top: 7px; }
+  .devices { margin-top: 18px; }
+  .device { min-height: 116px; padding: 10px 4px; border-radius: 13px; gap: 1px; }
+  .device .device-art { width: 78px; margin-bottom: 4px; }
+  .selected-mark { top: 8px; right: 8px; width: 16px; }
+  .setup-doctor .hint-link { margin-top: 16px; }
+  .issue-heading { align-items: flex-start; flex-direction: column; gap: 3px; }
+  .device-link .device-art { width: 38px; }
+  .issue-picker { display: block; margin-top: 12px; }
+  .categories { display: none; }
+  .category-select { display: flex; gap: 10px; margin-top: 10px; font-size: 14px; color: var(--vp-c-text-2); }
+  .category-select select {
+    min-height: 44px;
+    padding: 0 10px;
+    flex: 1;
+    appearance: auto;
+    border: 1px solid var(--vp-c-border);
+    border-radius: 10px;
+    color: var(--vp-c-text-1);
+    background-color: var(--vp-c-bg-elv);
+  }
+  .search { gap: 8px; padding: 0 10px; }
+  .search input, .category-select select, .manual-copy textarea { font-size: 16px; }
+  .issue { padding: 13px 15px; gap: 10px; }
+  .issue strong { font-size: 15px; }
+  .workspace { display: flex; flex-direction: column; gap: 24px; }
+  .primary, .review { width: 100%; }
+  .review-row { padding: 12px 0; }
+  .review-row .device-art { width: 45px; }
+  .answers { margin-top: 18px; gap: 9px; }
+  .controls { margin-top: 12px; }
+  .setup-doctor .answer { min-height: 54px; padding: 12px 15px; }
+  .prescription { margin-top: 18px; padding: 16px; }
+  .prescription li { font-size: 14px; line-height: 1.6; gap: 10px; }
+  .prescription li > span { width: 24px; height: 24px; }
+  .doctor-footer { margin-top: 18px; padding-top: 16px; }
+}
+@container doctor (max-width: 575px) {
+  .devices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container doctor (max-width: 335px) {
+  .wordmark h1 { font-size: 21px; }
+  .header-links a { font-size: 12px; }
+  .header-links a svg, .search > svg { display: none; }
+  .setup-doctor h2 { font-size: 22px; }
+  .device strong { font-size: 13px; }
+  .device span { font-size: 11px; }
+  .progress button { font-size: 11px; }
+}
+/* Leave the wiki's fixed navigation buttons clear when the sidebar is tucked away. */
+@media (min-width: 960px) and (max-width: 1160px) {
+  :global(html.nuvio-sidebar-collapsed .setup-doctor) { padding-top: 72px; }
+}
+@media (max-width: 680px) {
+  .setup-doctor { padding: 20px 16px 24px; }
+}
+@media (max-width: 359px) {
+  .setup-doctor { padding-inline: 12px; }
+}
