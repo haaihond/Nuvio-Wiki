@@ -79,6 +79,53 @@ Restarting the server invalidates pending popup authorizations. Simkl access
 tokens are long-lived and Simkl does not issue a refresh token; reconnect after
 revocation or a `401` response.
 
+## Optional Sync Bridge identity checks
+
+The bridge works without **Universal Media Remapper**. For strict matching,
+run a dedicated Remapper service separately. Give it only mapping sources you
+may serve to wiki users. On public installations use its
+`DATA_USE_MODE=redistribute` safeguards and clear the sources for redistribution
+before enabling the bridge. Do not connect a private household graph or reuse
+an administrative key. No mapping database or private resolver code is bundled.
+
+Set these variables in the Wiki **server** environment and restart the backend:
+
+```env
+REMAPPER_ENABLED=true
+REMAPPER_URL=http://127.0.0.1:3000
+# REMAPPER_API_KEY=<server's read-only API_KEY>
+```
+
+The URL is the service root, optionally with a reverse-proxy path, not a
+specific endpoint. A key is optional only for a loopback service with read
+authentication disabled. Other hosts require HTTPS and a read key of at least
+32 printable non-space ASCII characters. Do not put credentials in the URL or
+in a frontend env variable. Use a private network or restrict resolver ingress
+to the Wiki server. To disable the integration, unset `REMAPPER_ENABLED`.
+
+1. Check `GET /api/trakt/remapper` through the Wiki. It returns
+   `{"enabled":false}` when disabled or misconfigured, or
+   `{"enabled":true,"revision":...}` after a successful authenticated
+   `GET /v1/status`. No keys or hostnames are exposed.
+2. In **Tools → Sync Bridge**, select Nuvio or Stremio as destination. Open
+   **Title and episode matching**, opt in and preview synthetic data first.
+   The same-origin POST route accepts up to 50 typed media IDs per batch and
+   calls only `POST /v1/resolve/batch`, with live enrichment and inferred
+   matches off. Existing `/api/trakt/` routing suffices. Respect the resolver's
+   request limits; large transfers may need a higher limit at that service.
+3. Confirm expected IMDb or Kitsu IDs in the preview. Only one complete,
+   trusted, unexpired, untruncated, safe-to-sync result with one whole part
+   can be used. No watch-state splitting or partial transfers. Episode video
+   IDs must also exist uniquely in the destination catalog. A graph change,
+   expired evidence or a changed transfer plan requires another preview.
+
+No accounts or watch state are sent to the resolver. Catalog IDs and episode
+numbers can still identify viewing choices: do not log request/response bodies
+on the Wiki, resolver or reverse proxy. The route has no persistent cache,
+shares the metadata abuse limits and returns only projected IDs, decision
+codes, expiry and revision. It cannot change resolver data. It does not expose
+an arbitrary HTTP proxy or accept per-user resolver credentials.
+
 ## PenguPlay quickstart verification
 
 The free quickstart uses Cloudflare Turnstile inside Nuvio. It does not require

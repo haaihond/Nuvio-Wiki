@@ -32,6 +32,7 @@ import {
   titleYearIdentityKeys,
   type IdentityContext
 } from './identity.ts'
+import type { RemapperMatch } from './remapper.ts'
 
 export type PreviewOutcome = 'add' | 'update' | 'already-present' | 'unresolved' | 'ambiguous'
 
@@ -117,6 +118,7 @@ export interface MediaBridgePlanInput {
   destinationEndpoint?: ConnectedEndpoint
   destinationDuplicateAliases?: readonly string[]
   mappingIssues?: readonly ProviderMappingIssue[]
+  remapperMatch?: (media: MediaRef, scope: BridgeScope) => RemapperMatch
 }
 
 type ScopedRecord = HistoryRecord | ProgressRecord | LibraryRecord
@@ -789,9 +791,13 @@ function findDestinationRecord(
   context: IdentityContext
 ): ScopedRecord | undefined {
   for (const key of recordComparisonKeys(media, false, context)) {
-    const record = index.get(key)?.[0]
+    const records = index.get(key)
+    const record = media.remapperVerified
+      ? records?.find(item => (item.media.ids.stremio || item.media.ids.imdb) === media.destinationContentId)
+      : records?.[0]
     if (record) return record
   }
+  if (media.remapperVerified) return undefined
   for (const key of titleYearIdentityKeys(media)) {
     const candidates = index.get(key) || []
     if (candidates.length === 1) return candidates[0]
@@ -916,12 +922,14 @@ export function planMediaBridgePreview(input: MediaBridgePlanInput): MediaBridge
       const originalMedia = sourceRecord.media
       const sourceKey = canonicalRecordKey(originalMedia, sourceIdentity)
       const issue = mappingIssues.get(mappingIssueKey(scope, originalMedia))
+      const verified = input.remapperMatch?.(originalMedia, scope)
+      const blocked = verified && verified.status !== 'mapped' ? verified : null
 
-      if (!sourceKey || issue?.mapping.status === 'unresolved' || issue?.mapping.status === 'ambiguous') {
-        const outcome: PreviewOutcome = issue?.mapping.status === 'ambiguous' ? 'ambiguous' : 'unresolved'
+      if (!sourceKey || blocked || issue?.mapping.status === 'unresolved' || issue?.mapping.status === 'ambiguous') {
+        const outcome: PreviewOutcome = blocked?.status === 'ambiguous' || issue?.mapping.status === 'ambiguous' ? 'ambiguous' : 'unresolved'
         stats[outcome]++
         stats.skipped++
-        const detail = issue?.mapping.reason || 'No canonical content or episode key is available.'
+        const detail = blocked?.reason || issue?.mapping.reason || 'No canonical content or episode key is available.'
         rows.push({
           stableKey: mediaLocator(originalMedia),
           sequence: sequence++,
@@ -946,9 +954,11 @@ export function planMediaBridgePreview(input: MediaBridgePlanInput): MediaBridge
         continue
       }
 
-      const mappedMedia = issue
-        ? cloneMediaWithMapping(originalMedia, issue.mapping)
-        : { ...originalMedia, ids: cloneMediaIds(originalMedia.ids) }
+      const mappedMedia = verified?.status === 'mapped'
+        ? verified.media
+        : issue
+          ? cloneMediaWithMapping(originalMedia, issue.mapping)
+          : { ...originalMedia, ids: cloneMediaIds(originalMedia.ids) }
       const targetKey = canonicalRecordKey(mappedMedia, sourceIdentity)
 
       if (!targetKey) {
@@ -998,6 +1008,7 @@ export function planMediaBridgePreview(input: MediaBridgePlanInput): MediaBridge
       let outcome = classifyRecord(scope, plannedRecord, destinationRecord, historyWriteMode)
       const nuvioDuplicateCleanup = Boolean(
         scope === 'library'
+        && !verified
         && input.destinationService === 'nuvio'
         && recordAliasKeys(mappedMedia, sourceIdentity).some(alias => duplicateNuvioLibraryAliases.has(alias))
       )
@@ -1010,7 +1021,7 @@ export function planMediaBridgePreview(input: MediaBridgePlanInput): MediaBridge
       // genuine episode remap.
       const remapped = Boolean(
         !destinationRecord
-        && issue?.mapping.status === 'mapped'
+        && (issue?.mapping.status === 'mapped' || verified?.status === 'mapped')
         && episodeCoordinatesChanged(originalMedia, mappedMedia)
       )
       const diagnostics = [
@@ -1028,12 +1039,15 @@ export function planMediaBridgePreview(input: MediaBridgePlanInput): MediaBridge
           : [])
       ]
       const updateReason = diagnostics.find(diagnostic => diagnostic.key === 'updateReason')?.value
+      const verifiedMove = verified && remapped
+        ? [episodeCoordinates(originalMedia), episodeCoordinates(mappedMedia)].filter(Boolean).join(' → ')
+        : ''
       stats[outcome === 'already-present' ? 'alreadyPresent' : outcome]++
       if (remapped) stats.remapped++
       if (outcome === 'add' || outcome === 'update') {
         // Existing history and Continue Watching entries change sync state only.
         // Preserve the destination provider's established identity and metadata.
-        const transferRecord = scope !== 'library' && destinationRecord
+        const transferRecord = !verified && scope !== 'library' && destinationRecord
           ? cloneRecordWithMedia(scope, plannedRecord, destinationRecord.media)
           : plannedRecord
         pushTransferRecord(transfer, scope, transferRecord)
@@ -1052,12 +1066,14 @@ export function planMediaBridgePreview(input: MediaBridgePlanInput): MediaBridge
         sourceKey,
         targetKey,
         remapped,
-        mappingConfidence: issue?.mapping.confidence || null,
+        mappingConfidence: verified ? 'high' : issue?.mapping.confidence || null,
         detail: destinationRecord
           ? outcome === 'already-present'
             ? 'Destination item already exists and is unchanged.'
             : updateReason || 'Destination item already exists; only its sync state will be updated.'
-          : issue?.mapping.reason || outcomeLabel(outcome, false),
+          : verified
+            ? [verifiedMove, verified.reason].filter(Boolean).join(' · ')
+            : issue?.mapping.reason || outcomeLabel(outcome, false),
         diagnostics
       })
     }

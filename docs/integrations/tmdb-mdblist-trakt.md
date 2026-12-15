@@ -112,6 +112,10 @@ Jellyfin connects directly to the HTTPS server URL you provide with your Jellyfi
 5. Run **Preview** first. Review matched items, automatic ID and episode remapping, skipped items, and any warnings before writing to the destination.
 6. Once the preview looks right, start the sync and keep the page open until it finishes.
 
+**Optional: verified matching.** For a Nuvio or Stremio destination, open **Title and episode matching**. If available, select **Require verified matches with Remapper** and preview the changes. This checks stored movie, series and episode mappings, including anime where episode numbers differ between catalogs. Standard matching remains the default.
+
+With Remapper enabled, the wiki sends the selected catalog IDs and episode numbers to the mapping service. They can reveal what you watch, but your sign-in details, watch dates and playback positions are not sent to it. Check the target IDs in the preview. Missing, ambiguous, split or incomplete matches are skipped instead of falling back to a guess. A Plex or Jellyfin show's ID alone cannot establish its episode order.
+
 [Back to top](#table-of-contents)
 
 ---

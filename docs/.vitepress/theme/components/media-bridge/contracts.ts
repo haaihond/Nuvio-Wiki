@@ -93,4 +93,5 @@ export interface BridgePreparedPlan {
   destination: CanonicalBundle
   plan: import('./planner.ts').MediaBridgePreviewPlan
   issues: BridgeIssue[]
+  remapper?: import('./remapper.ts').RemapperReview
 }

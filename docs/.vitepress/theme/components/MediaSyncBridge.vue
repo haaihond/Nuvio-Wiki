@@ -12,7 +12,7 @@ import {
 import { useData, withBase } from 'vitepress'
 import {
   ArrowRight, ArrowRightLeft, ChevronDown, CircleAlert, CircleCheck, CircleX, Coffee,
-  Copy, ExternalLink, Eye, FileArchive, LoaderCircle, LockKeyhole, Star
+  Copy, ExternalLink, Eye, FileArchive, LoaderCircle, LockKeyhole, ScanSearch, Star
 } from '@lucide/vue'
 import {
   SERVICE_DEFINITIONS,
@@ -55,6 +55,7 @@ import {
   type TraktCredentials
 } from './mediaBridgeProviders'
 import { mediaBridgeEngine } from './media-bridge/engine'
+import { remapperStatus, type RemapperReview } from './media-bridge/remapper'
 import { parseTraktExportZip } from './media-bridge/trakt-export'
 import {
   migrateStremioNuvioAddons,
@@ -92,7 +93,19 @@ const isDutch = computed(() => String(lang.value || '').startsWith('nl'))
 const syncCopy = computed(() => isDutch.value ? {
   title: 'Sync Bridge',
   subtitle: 'Verplaats kijkgeschiedenis, voortgang en opgeslagen titels tussen Simkl, Stremio, Trakt, Plex, Jellyfin en Nuvio.',
-  info: 'Koppel een bron en bestemming en start direct met synchroniseren. Een voorbeeld bekijken is optioneel. Bestaande bestemmingsgegevens blijven behouden.',
+  info: 'Koppel een bron en bestemming. Bekijk eerst de wijzigingen of synchroniseer direct met de standaardinstellingen. Je bestaande gegevens blijven behouden.',
+  matching: 'Titels en afleveringen koppelen',
+  standard: 'Standaard',
+  strict: 'Alleen bevestigde koppelingen met Remapper',
+  remapperHelp: 'Controleert ID’s en afleveringsnummers, ook voor anime. Onduidelijke koppelingen en gesplitste afleveringen worden overgeslagen. Bekijk eerst het voorbeeld.',
+  remapperPrivacy: 'Alleen als je dit inschakelt, gaan de catalogus-ID’s en afleveringsnummers van je selectie via de wiki naar Remapper. Die kunnen laten zien wat je kijkt. Inloggegevens, kijkmomenten en voortgang worden niet meegestuurd.',
+  remapperChecking: 'Beschikbaarheid controleren…',
+  remapperDisabled: 'Remapper is niet ingesteld op deze wiki. De standaardmethode blijft beschikbaar.',
+  remapperOffline: 'Remapper is nu niet bereikbaar.',
+  remapperRetry: 'Opnieuw proberen',
+  remapperPreview: 'Controleer eerst de koppelingen in het voorbeeld.',
+  remapperRevision: 'Remapper · versie',
+  noVerifiedChanges: 'Geen bevestigde wijzigingen om te synchroniseren.',
   simklImportAccess: 'Importeren naar Simkl vereist een Simkl Pro- of VIP-account. Exporteren vanuit Simkl is voor iedereen beschikbaar.',
   simklUpgrade: 'Koop Simkl Pro of VIP',
   source: 'Bron',
@@ -218,7 +231,19 @@ const syncCopy = computed(() => isDutch.value ? {
 } : {
   title: 'Sync Bridge',
   subtitle: 'Move watch history, playback progress, and saved titles between Simkl, Stremio, Trakt, Plex, Jellyfin, and Nuvio.',
-  info: 'Connect both accounts. You can preview changes or sync right away. Your existing data is kept.',
+  info: 'Connect both accounts. Preview changes first or sync right away with standard matching. Your existing data is kept.',
+  matching: 'Title and episode matching',
+  standard: 'Standard',
+  strict: 'Require verified matches with Remapper',
+  remapperHelp: 'Check IDs and episode numbering, including anime. Uncertain matches and split episodes are skipped. A preview is required.',
+  remapperPrivacy: 'If enabled, the wiki sends the selected catalog IDs and episode numbers to Remapper. These can reveal what you watch. No credentials, watch dates or playback progress are sent to it.',
+  remapperChecking: 'Checking availability…',
+  remapperDisabled: 'Remapper is not configured on this wiki. Standard matching is still available.',
+  remapperOffline: 'Remapper is currently unavailable.',
+  remapperRetry: 'Try again',
+  remapperPreview: 'Preview the matches before syncing.',
+  remapperRevision: 'Remapper · revision',
+  noVerifiedChanges: 'No verified changes to sync.',
   simklImportAccess: 'Importing to Simkl requires a Simkl Pro or VIP account. Exporting from Simkl is available to everyone.',
   simklUpgrade: 'Get Simkl Pro or VIP',
   source: 'Source',
@@ -450,6 +475,12 @@ const preview = ref<MediaBridgePreviewPlan | null>(null)
 const addonPreview = ref<StremioNuvioAddonPlan | null>(null)
 const addonResult = ref<StremioNuvioAddonMigrationResult | null>(null)
 const previewSignature = ref('')
+const remapperSelected = ref(false)
+const remapperReview = ref<RemapperReview>()
+const remapperState = ref<'idle' | 'checking' | 'ready' | 'disabled' | 'offline'>('idle')
+const remapperSupported = computed(() => !props.migrationMode && !props.enableAddonMigration
+  && ['nuvio', 'stremio'].includes(selectedService.destination))
+const useRemapper = computed(() => remapperSupported.value && remapperSelected.value)
 const providerIssues = ref<BridgeIssue[]>([])
 const extraMigrationIssues = ref<Array<{
   label: string
@@ -522,6 +553,7 @@ const currentSignature = computed(() => JSON.stringify({
   destination: endpointFingerprint(connections.destination),
   services: selectedService,
   scopes: effectiveScopes.value,
+  remapper: useRemapper.value,
   addons: effectiveAddonMigration.value
 }))
 const transferCount = computed(() => preview.value
@@ -544,7 +576,9 @@ const canPreview = computed(() => (
   && enabledMigrationScopeCount.value > 0
   && !actionBusy.value
 ))
-const canSync = computed(() => canPreview.value)
+const canSync = computed(() => canPreview.value && (!useRemapper.value || (
+  remapperReview.value && previewSignature.value === currentSignature.value && transferCount.value > 0
+)))
 const syncHasWarnings = computed(() => Boolean(
   syncResult.value && (
     providerIssues.value.some(issue => issue.status !== 'note')
@@ -739,8 +773,25 @@ function closeSyncView() {
   void nextTick(() => syncAction.value?.focus({ preventScroll: true }))
 }
 
+async function checkRemapper() {
+  if (remapperState.value === 'checking' || remapperSelected.value) return
+  remapperState.value = 'checking'
+  try {
+    remapperState.value = await remapperStatus() === null ? 'disabled' : 'ready'
+  } catch {
+    remapperState.value = 'offline'
+  }
+}
+
+function changeMatching() {
+  clearPreview()
+  globalError.value = ''
+  statusMessage.value = ''
+}
+
 function clearPreview() {
   preview.value = null
+  remapperReview.value = undefined
   addonPreview.value = null
   addonResult.value = null
   previewSignature.value = ''
@@ -770,6 +821,7 @@ function cancelOAuthForSlot(slot: BridgeSlot) {
 
 function disconnect(slot: BridgeSlot, record = true) {
   const connection = connections[slot]
+  remapperSelected.value = false
   const stremioPopup = stremioPopups[slot]
   if (stremioPopup && !stremioPopup.closed) stremioPopup.close()
   stremioPopups[slot] = null
@@ -1095,10 +1147,12 @@ async function preparePlan(
     source: sourceConnection,
     destination: destinationConnection,
     scopes: requestedScopes,
+    remapper: useRemapper.value ? {} : undefined,
     log: appendLog
   })
   return {
     plan: prepared.plan,
+    remapper: prepared.remapper,
     destination: prepared.destination,
     issues: prepared.issues
   }
@@ -1196,6 +1250,7 @@ async function buildPreview() {
         : Promise.resolve(null)
     ])
     preview.value = prepared?.plan || null
+    remapperReview.value = prepared?.remapper
     addonPreview.value = plannedAddons
     providerIssues.value = prepared?.issues || []
     appendIssueLogs(providerIssues.value)
@@ -1211,6 +1266,7 @@ async function buildPreview() {
     void nextTick(() => previewHeading.value?.focus())
   } catch (error: any) {
     preview.value = null
+    remapperReview.value = undefined
     addonPreview.value = null
     previewSignature.value = ''
     globalError.value = error.message
@@ -1226,6 +1282,8 @@ async function runSync() {
   const sourceConnection = connections.source
   const destinationConnection = connections.destination
   const requestedScopes = { ...effectiveScopes.value }
+  const remapper = useRemapper.value ? { reviewed: remapperReview.value } : undefined
+  remapperReview.value = undefined
   previewSignature.value = ''
   actionBusy.value = 'sync'
   globalError.value = ''
@@ -1275,12 +1333,13 @@ async function runSync() {
 
     if (enabledScopeCount.value) {
       try {
-        // The engine always takes fresh snapshots. Preview stays optional and no
-        // stale append-only history plan can be reused by a later run.
+        // The engine always takes fresh snapshots. Remapper additionally
+        // requires a matching, unexpired review before the first write.
         const engineResult = await mediaBridgeEngine.run({
           source: sourceConnection,
           destination: destinationConnection,
           scopes: requestedScopes,
+          remapper,
           log: appendLog,
           onEvent(event) {
             if (event.phase === 'write') statusMessage.value = copy.value.syncing
@@ -1700,6 +1759,41 @@ onBeforeUnmount(() => {
         <p v-if="enableAddonMigration" class="tool-hint addon-warning">{{ copy.addonPrivacy }}</p>
       </fieldset>
 
+      <details
+        v-if="remapperSupported"
+        class="tool-panel matching"
+        @toggle="($event.target as HTMLDetailsElement).open && checkRemapper()"
+      >
+        <summary>
+          <ScanSearch :size="17" aria-hidden="true" />
+          <span>{{ copy.matching }}</span>
+          <span class="tool-hint">{{ useRemapper ? 'Remapper' : copy.standard }}</span>
+          <ChevronDown :size="16" aria-hidden="true" />
+        </summary>
+        <div class="matching-body">
+          <label>
+            <input
+              v-model="remapperSelected"
+              type="checkbox"
+              :disabled="routeLocked || remapperState !== 'ready'"
+              @change="changeMatching"
+            />
+            <span>
+              <strong>{{ copy.strict }}</strong>
+              <span class="tool-hint">{{ copy.remapperHelp }}</span>
+            </span>
+          </label>
+          <p v-if="remapperState === 'ready'" class="tool-hint">{{ copy.remapperPrivacy }}</p>
+          <p v-else class="tool-hint" role="status">
+            {{ remapperState === 'disabled' ? copy.remapperDisabled
+              : remapperState === 'offline' ? copy.remapperOffline : copy.remapperChecking }}
+            <button v-if="remapperState === 'offline'" type="button" class="tool-btn tool-btn--sm" @click="checkRemapper">
+              {{ copy.remapperRetry }}
+            </button>
+          </p>
+        </div>
+      </details>
+
       <details class="tool-hint transfer-help">
         <summary>{{ copy.syncDetails }}</summary>
         <p>{{ copy.caveat }}</p>
@@ -1708,6 +1802,9 @@ onBeforeUnmount(() => {
       <div class="tool-group bridge-actions">
         <span v-if="!connections.source || !connections.destination" class="tool-hint">{{ copy.missingConnections }}</span>
         <span v-else-if="!enabledMigrationScopeCount" class="tool-hint" role="status">{{ copy.missingScope }}</span>
+        <span v-else-if="useRemapper && !canSync && !actionBusy" class="tool-hint" role="status">
+          {{ remapperReview ? copy.noVerifiedChanges : copy.remapperPreview }}
+        </span>
         <button v-if="preview || addonPreview" type="button" class="tool-btn tool-btn--quiet" :disabled="Boolean(actionBusy)" @click="clearPreview">
           {{ copy.reset }}
         </button>
@@ -1724,6 +1821,7 @@ onBeforeUnmount(() => {
       <section v-if="preview || addonPreview" class="tool-panel tool-stack preview" :aria-label="copy.previewTitle">
         <div class="tool-group bridge-row">
           <component :is="sectionHeading" ref="previewHeading" tabindex="-1">{{ copy.previewTitle }}</component>
+          <span v-if="remapperReview" class="tool-hint">{{ copy.remapperRevision }} {{ remapperReview.revision }}</span>
           <span class="tool-hint">{{ changeSummary(transferCount + (addonPreview?.additions.length || 0)) }}</span>
         </div>
 
@@ -2013,6 +2111,21 @@ onBeforeUnmount(() => {
 .scope-grid input { width: 16px; height: 16px; flex: none; margin: 3px 0 0; }
 .scope-grid .tool-hint { display: block; margin-top: 2px; }
 .addon-warning { margin-top: 12px; }
+.matching { padding: 0; font-size: 14px; }
+.matching summary, .matching label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.matching summary { padding: 12px; font-weight: 500; list-style: none; }
+.matching summary::-webkit-details-marker { display: none; }
+.matching summary svg, .matching input { flex: none; }
+.matching summary svg:first-child { color: var(--color-fd-primary); }
+.matching summary .tool-hint { margin-inline-start: auto; }
+.matching[open] summary svg:last-child { transform: rotate(180deg); }
+.matching-body { display: grid; gap: 10px; border-top: 1px solid var(--color-fd-border); padding: 12px; }
+.matching label { align-items: start; }
+.matching label:has(:disabled) { color: var(--color-fd-muted-foreground); cursor: default; }
+.matching label span { display: block; }
+.matching input { width: 16px; height: 16px; margin-block-start: 3px; }
+.matching p { padding-inline-start: 26px; }
+.matching:has(:checked) { border-color: color-mix(in srgb, var(--color-fd-primary) 40%, var(--color-fd-border)); }
 .bridge-actions { justify-content: flex-end; border-top: 1px solid var(--color-fd-border); padding-top: 16px; }
 .bridge-actions .tool-hint { margin-inline-end: auto; }
 

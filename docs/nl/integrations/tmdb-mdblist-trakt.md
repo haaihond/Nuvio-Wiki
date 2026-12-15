@@ -75,21 +75,19 @@ Pas na de authenticatie je trackingfuncties aan.
 - **Comments:** Schakel dit in om Trakt-gebruikersrecensies te tonen op metadatadetailpagina's.
 - **More Like This source:** Kies waar de aanbevelingen op detailpagina's vandaan komen (bijv. Trakt).
 
-#### Nuvio Trakt Bridge (Import-tool)
+#### Sync Bridge
 
-Als je overstapt naar Nuvio en je bestaande Trakt-geschiedenis wilt importeren in het native trackingsysteem van Nuvio, gebruik dan de webgebaseerde bridge-tool.
+Met [Sync Bridge](/tools#sync-bridge) zet je kijkgeschiedenis, voortgang en opgeslagen titels over tussen Simkl, Stremio, Trakt, Plex, Jellyfin en Nuvio.
 
 <NuvioTraktBridge />
 
-**Hoe de Trakt Bridge te gebruiken:**
-1. Bezoek de [Nuvio Trakt Bridge](https://trakt-Nuvio.duckdns.org/).
-2. Klik onder het gedeelte **Connect Trakt** op de knop om via Trakt OAuth de toegang goed te keuren in een pop-upvenster.
-3. Klik onder het gedeelte **Connect Nuvio** op de knop om in te loggen en voer het e-mailadres en wachtwoord in die horen bij je Nuvio-account.
-4. Selecteer het specifieke **Nuvio-profile** waarin je de gegevens wilt importeren uit het dropdown-menu.
-5. Kies in het gedeelte **Import from Trakt** je synchronisatiebereiken:
-    - **Watched history:** Importeert films en bekeken afleveringen.
-    - **Continue watching:** Importeert de afspeelvoortgang.
-    - **Library imports:** Vouw dit uit om specifieke bibliotheekgegevens te selecteren.
-6. Klik op **Preview** om de te importeren gegevens te controleren en klik vervolgens op **Sync to Nuvio** om het proces te voltooien.
+1. Kies een bron en bestemming en verbind beide accounts. Kies bij Nuvio ook het juiste profiel.
+2. Selecteer de onderdelen die je wilt overzetten.
+3. Bekijk het voorbeeld. Controleer de titels, afleveringsnummers en overgeslagen onderdelen.
+4. Start de synchronisatie en houd de pagina open tot deze klaar is.
+
+**Optioneel: bevestigde koppelingen.** Kies Nuvio of Stremio als bestemming en open **Titels en afleveringen koppelen**. Als Remapper beschikbaar is, kun je **Alleen bevestigde koppelingen met Remapper** inschakelen. Bekijk daarna het voorbeeld. Dit helpt bijvoorbeeld bij anime als de afleveringsnummers per catalogus verschillen.
+
+Alleen als je dit inschakelt, gaan de geselecteerde catalogus-ID’s en afleveringsnummers via de wiki naar Remapper. Die kunnen laten zien wat je kijkt. Inloggegevens, kijkmomenten en afspeelposities gaan niet naar die dienst. Ontbrekende, onduidelijke, gesplitste of onvolledige koppelingen worden overgeslagen. De ID van een serie in Plex of Jellyfin is op zichzelf niet genoeg om de volgorde van afleveringen te bepalen.
 
 [Terug naar boven](#gids-voor-inhoudsverrijking-tracking)

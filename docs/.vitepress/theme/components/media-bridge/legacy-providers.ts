@@ -3348,6 +3348,7 @@ function alternateNuvioContentIds(
   media: MediaRef,
   preferredId: string
 ): string[] {
+  if (media.remapperVerified) return []
   return nuvioContentIds(media)
     .filter(contentId => contentId !== preferredId)
 }
@@ -3722,6 +3723,7 @@ function mediaFromSimkl(value: any, kind: 'movie' | 'series', anime = false): Me
   return {
     kind,
     ids: normalizeIds(value?.ids, 'simkl'),
+    simklSource: { catalog: anime ? 'anime' : kind === 'movie' ? 'movies' : 'tv' },
     title: value?.title,
     year: Number(value?.year) || undefined,
     genres: sourceGenres(value, anime ? ['anime'] : [])
@@ -3856,6 +3858,11 @@ function appendSimklItems(
         bundle.history.push({
           media: {
             ...media,
+            simklSource: {
+              catalog: bucket === 'anime' ? 'anime' : 'tv',
+              season: simklInteger(season?.number ?? episode?.season, 0),
+              episode: projected.absoluteEpisode
+            },
             season: projected.season,
             episode: projected.episode,
             absoluteEpisode: projected.absoluteEpisode,
@@ -3907,6 +3914,11 @@ function appendSimklPlayback(
       if (projected) {
         media = {
           ...baseMedia,
+          simklSource: {
+            catalog: item.anime ? 'anime' : 'tv',
+            season: simklInteger(item.episode?.season, 0),
+            episode: projected.absoluteEpisode
+          },
           season: projected.season,
           episode: projected.episode,
           absoluteEpisode: projected.absoluteEpisode,
@@ -4491,6 +4503,17 @@ const stremioKitsuAddonCache = new Map<string, Promise<Array<{
 }>>>()
 const stremioKitsuMetaCache = new Map<string, Promise<any | null>>()
 
+// An opt-in preview and the subsequent sync each need fresh metadata. Limit
+// invalidation to the connected accounts; never reuse an old add-on order.
+export function refreshRemapperCatalogs(connection: BridgeConnection) {
+  if (connection.service === 'nuvio') invalidateNuvioMetadataCaches(connection)
+  if (connection.service !== 'stremio') return
+  stremioKitsuAddonCache.delete(connection.accountId)
+  for (const key of stremioKitsuMetaCache.keys()) {
+    if (key.startsWith(connection.accountId + ':kitsu:')) stremioKitsuMetaCache.delete(key)
+  }
+}
+
 async function stremioKitsuMetadataAddons(
   connection: BridgeConnection
 ): Promise<Array<{ baseUrl: string; types: string[] }>> {
@@ -4825,6 +4848,9 @@ function resolveStremioEpisode(media: MediaRef, videos: readonly StremioVideo[])
     title: media.episodeTitle,
     videoId: media.videoId
   }
+  // Strict records already passed the exact video/coordinate check in
+  // pushStremio. Do not send them through the title or sequence resolver.
+  if (media.remapperVerified) return { status: 'mapped' as const, target: requested }
   return remapEpisode(requested, [requested], episodeRefs(videos))
 }
 
@@ -4885,12 +4911,27 @@ async function pushStremio(options: PushOptions): Promise<PushResult> {
   if (scopes.library) bundle.library.forEach(record => addRecord('library', record))
 
   const changes = (await mapLimit([...byId.entries()], 5, async ([id, group]) => {
-    const existing = current.get(id) || mediaAliasKeys(group.media)
+    const strict = group.media.remapperVerified
+    const existing = current.get(id) || (!strict && mediaAliasKeys(group.media)
       .map(alias => currentByAlias.get(alias))
-      .find(Boolean)
+      .find(Boolean))
     const targetId = String(existing?._id || id)
-    const meta = await fetchCinemetaMeta(group.media)
+    const meta = strict && group.media.kind === 'series'
+      ? await fetchStremioSeriesMeta(connection, group.media, existing?.type || 'series')
+      : await fetchCinemetaMeta(group.media)
     const videos = orderedStremioVideos(meta)
+    if (strict && group.media.kind === 'series') {
+      // Stremio's watched bitfield belongs to the exact destination catalog.
+      // Do not re-match to a different episode if the selected video vanished.
+      const byId = new Map<string, StremioVideo | null>()
+      for (const video of videos) byId.set(video.id, byId.has(video.id) ? null : video)
+      for (const { media } of [...group.history, ...group.progress]) {
+        const selected = media.videoId && byId.get(media.videoId)
+        if (!selected || selected.season !== media.season || selected.episode !== media.episode) {
+          throw new Error('The Stremio episode catalog changed. Review a new preview before syncing.')
+        }
+      }
+    }
     const isLibrary = group.library.length > 0
     const removed = isLibrary ? false : existing?.removed ?? true
     const temp = isLibrary
@@ -5608,7 +5649,8 @@ function regularEpisodeCount(episodes: readonly EpisodeRef[]): number {
 
 async function nuvioEpisodeRefsForCandidate(
   addons: readonly NuvioMetaAddon[],
-  candidate: string
+  candidate: string,
+  requireOwner = false
 ): Promise<EpisodeRef[]> {
   for (const addon of addons) {
     const types = normalizedKitsuContentId(candidate)
@@ -5626,6 +5668,7 @@ async function nuvioEpisodeRefsForCandidate(
             timeoutMessage: 'A Nuvio add-on metadata request did not respond before the deadline.'
           }
         )
+        if (requireOwner && data?.meta?.id !== candidate) continue
         const videos = orderedStremioVideos(data?.meta)
         if (!videos.length) continue
         const episodes = episodeRefs(videos).map(episode => ({
@@ -5639,6 +5682,20 @@ async function nuvioEpisodeRefsForCandidate(
     }
   }
   return []
+}
+
+/** Fetch only the exact owner returned by Remapper; no title search, bare ID,
+ * fallback catalog or adjacent installment can supply its episode numbers. */
+export async function remapperEpisodeCatalog(connection: BridgeConnection, contentId: string): Promise<EpisodeRef[]> {
+  if (connection.service === 'nuvio') {
+    return nuvioEpisodeRefsForCandidate(await nuvioMetadataAddons(connection), contentId, true)
+  }
+  if (connection.service !== 'stremio') return []
+  const media: MediaRef = { kind: 'series', ids: parseNuvioContentId(contentId) }
+  if (contentId.startsWith('tt')) cinemetaCache.delete('series:' + contentId)
+  const meta = await fetchStremioSeriesMeta(connection, media, 'series')
+  if (meta?.id !== contentId) return []
+  return episodeRefs(orderedStremioVideos(meta))
 }
 
 async function nuvioKitsuInstallmentEpisodes(

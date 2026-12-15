@@ -177,6 +177,10 @@ export interface MediaRef {
   destinationContentId?: string
   /** Prevents alias cleanup at destination coordinates after an episode remap. */
   destinationEpisodeRemapped?: boolean
+  /** Exact destination projection, never a hint for another fuzzy match. */
+  remapperVerified?: boolean
+  /** SIMKL IDs are catalog-scoped. Retain the native, pre-TVDB coordinates. */
+  simklSource?: { catalog: 'movies' | 'tv' | 'anime'; season?: number; episode?: number }
 }
 
 export interface RecordProvenance {

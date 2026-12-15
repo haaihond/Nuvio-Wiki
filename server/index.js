@@ -21,6 +21,7 @@ import {
 } from './quickstart/services.js';
 import { getStatusOverview } from './status.js';
 import { createTraktOAuthStateStore } from './trakt-oauth.js';
+import { createRemapperHandler } from './remapper.js';
 import {
   buildSimklAuthorizationUrl,
   createSimklOAuthStateStore,
@@ -1368,6 +1369,13 @@ app.post('/api/ai/chat', perMinute, perHour, async (req, res) => {
     res.end();
   }
 });
+
+// Same-origin, optional identity lookups. Stay inside the existing proxy
+// location and metadata limits, but keep the smaller global JSON body cap.
+const remapper = createRemapperHandler();
+app.route('/api/trakt/remapper')
+  .get(metadataPerMinute, metadataPerHour, remapper)
+  .post(metadataPerMinute, metadataPerHour, remapper);
 
 // ── Metadata Enrichment for Trakt Bridge ──────────────────────────────────
 app.get('/api/trakt/tmdb-config', (req, res) => {

@@ -152,9 +152,11 @@ Run these from the repository root unless noted otherwise.
 | `npm run test:wiki-proxy` | Test the VitePress dev server at `/wiki/` against a temporary backend. Stop any local server on port 3001 first. |
 | `npm run test:badge-editor` | Check badge matching, serialization and keyword rules |
 | `npm run test:badge-browser` | Exercise editing, touch layouts, downloads and imports on the latest build |
+| `npm run test:media-bridge` | Check Sync Bridge planning, provider adapters and Remapper decisions |
+| `npm run test:remapper-browser` | Test the built Sync Bridge with a synthetic ZIP and intercepted API calls |
 | `npm --prefix server test` | Run the backend tests |
 
-Additional focused tests are available in the root `package.json` for AI Markdown, the badge editor, Media Bridge, configuration profiles, and profile transfer.
+The [optional Remapper service](server/README.md#optional-sync-bridge-identity-checks) is not required for local development or these tests. Additional focused tests are available in the root `package.json` for AI Markdown, the badge editor, configuration profiles, and profile transfer.
 
 ## Troubleshooting
 

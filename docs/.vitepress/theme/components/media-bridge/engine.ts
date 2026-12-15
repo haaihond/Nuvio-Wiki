@@ -26,6 +26,7 @@ import {
   type IdentityConflict
 } from './identity.ts'
 import {
+  refreshRemapperCatalogs,
   resolveNuvioMediaBridgeBundle,
   type BridgeConnection,
   type BridgeIssue,
@@ -34,10 +35,12 @@ import {
   type PushResult
 } from './legacy-providers.ts'
 import { planMediaBridgePreview } from './planner.ts'
+import { assertRemapperReview, remapperReview, resolveRemapper, type RemapperReview } from './remapper.ts'
 
 export interface MediaBridgeEngineOptions {
   adapters?: Readonly<Record<ServiceId, ProviderAdapter>>
   resolveNuvioBundle?: typeof resolveNuvioMediaBridgeBundle
+  remapperCatalog?: Parameters<typeof resolveRemapper>[0]['catalog']
 }
 
 export interface MediaBridgeEngineInput {
@@ -46,6 +49,8 @@ export interface MediaBridgeEngineInput {
   scopes: SyncScopes
   log?: BridgeLog
   onEvent?: BridgeRunEventHandler
+  /** Explicit opt-in; a write also requires the reviewed preview. */
+  remapper?: { reviewed?: RemapperReview }
 }
 
 export interface MediaBridgeEngineRunResult extends PushResult {
@@ -370,6 +375,9 @@ export function createMediaBridgeEngine(
     emit('validate', 'Validating connected source and destination.')
     const validation = validateEndpointPair(input.source, input.destination)
     if (!validation.valid) throw new Error(validation.message)
+    if (input.remapper && !['nuvio', 'stremio'].includes(input.destination.service)) {
+      throw new Error('Remapper needs a Nuvio or Stremio destination.')
+    }
     const sourceAdapter = adapters[input.source.service]
     const destinationAdapter = adapters[input.destination.service]
     if (!sourceAdapter || !destinationAdapter) throw new Error('No provider adapter is registered for this route.')
@@ -386,6 +394,10 @@ export function createMediaBridgeEngine(
 
     const sourceLog: BridgeLog = message => emit('read', message, { provider: input.source.service })
     const destinationLog: BridgeLog = message => emit('read', message, { provider: input.destination.service })
+    if (input.remapper) {
+      refreshRemapperCatalogs(input.source)
+      refreshRemapperCatalogs(input.destination)
+    }
     emit('read', 'Reading source and destination snapshots concurrently.', {
       counts: { source: 2 }
     })
@@ -396,7 +408,7 @@ export function createMediaBridgeEngine(
 
     let sourceBundle = sourceResult.bundle
     let destinationBundle = destinationResult.bundle
-    if (input.destination.service === 'nuvio' && input.source.service !== 'nuvio') {
+    if (!input.remapper && input.destination.service === 'nuvio' && input.source.service !== 'nuvio') {
       emit('resolve', 'Resolving source Kitsu identities for Nuvio.', { provider: 'nuvio' })
       sourceBundle = await resolveNuvioBundle(
         sourceBundle,
@@ -404,7 +416,7 @@ export function createMediaBridgeEngine(
         input.destination
       )
     }
-    if (input.source.service === 'nuvio' && input.destination.service !== 'nuvio') {
+    if (!input.remapper && input.source.service === 'nuvio' && input.destination.service !== 'nuvio') {
       emit('resolve', 'Resolving destination Kitsu identities for Nuvio.', { provider: 'nuvio' })
       destinationBundle = await resolveNuvioBundle(
         destinationBundle,
@@ -420,7 +432,17 @@ export function createMediaBridgeEngine(
     emit('resolve', 'Resolving deterministic destination identities and episode mappings.', {
       provider: input.destination.service
     })
-    const mappingIssues = await destinationAdapter.resolveDestination({
+    // Strict mode replaces the heuristic pass; a rejected identity must never
+    // fall through to a title match, adjacent installment or sequence guess.
+    const remapper = input.remapper ? await resolveRemapper({
+      source: normalizedSource.bundle,
+      service: input.source.service,
+      destination: input.destination,
+      scopes,
+      catalog: options.remapperCatalog,
+      log: message => emit('resolve', message)
+    }) : undefined
+    const mappingIssues = remapper ? [] : await destinationAdapter.resolveDestination({
       connection: input.destination,
       sourceConnection: input.source,
       source: normalizedSource.bundle,
@@ -437,6 +459,7 @@ export function createMediaBridgeEngine(
       destinationService: input.destination.service,
       destinationDuplicateAliases: destinationResult.duplicates?.flatMap(item => item.aliases),
       scopes,
+      remapperMatch: remapper?.match,
       mappingIssues
     })
     const changes = changeCount({
@@ -453,6 +476,7 @@ export function createMediaBridgeEngine(
       source: normalizedSource.bundle,
       destination: normalizedDestination.bundle,
       plan,
+      ...(remapper ? { remapper: remapperReview(plan, remapper.revision, remapper.expiry) } : {}),
       issues: typedIssues([
         ...sourceResult.issues,
         ...destinationResult.issues,
@@ -465,6 +489,7 @@ export function createMediaBridgeEngine(
 
   async function run(input: MediaBridgeEngineInput): Promise<MediaBridgeEngineRunResult> {
     const emit = emitter(input)
+    if (input.remapper && !input.remapper.reviewed) throw new Error('Preview Remapper matches before syncing.')
     const prepared = await preview(input)
     const transfer = mutableBundle(prepared.plan.transfer)
     if (!total(transfer)) {
@@ -487,6 +512,7 @@ export function createMediaBridgeEngine(
       connection: input.destination,
       log: message => emit('verify', message, { provider: input.destination.service })
     })
+    if (input.remapper) await assertRemapperReview(input.remapper.reviewed, prepared.remapper)
     emit('write', `Writing ${total(transfer)} planned records.`, {
       provider: input.destination.service,
       counts: {

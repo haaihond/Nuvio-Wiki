@@ -373,3 +373,100 @@ test('exposes stable mapping issue codes and keeps the portal activity UI wired 
   assert.match(component, /copyActivityFallback/)
   assert.match(component, /activity-copy-button/)
 })
+
+test('strict Remapper mode rechecks mappings, skips unresolved records and only writes the reviewed destination', async t => {
+  const source = createEmptyBundle()
+  const media: MediaRef = {
+    kind: 'series', ids: { trakt: 7, imdb: 'tt9' }, season: 2, episode: 3, videoId: 'trakt:81', title: 'Private show'
+  }
+  source.history.push({ media, watchedAt: 12345 })
+  source.progress.push({ media, durationMs: 20000, positionMs: 1234, updatedAt: 9999 })
+  source.library.push({ media: movie('tt11'), addedAt: 77, lists: [] })
+  const state: FakeState = { source, destination: createEmptyBundle(), verifyScopes: [] }
+  const registry = adapters(state)
+  const writes: CanonicalBundle[] = []
+  const write = registry.nuvio.write
+  registry.nuvio.write = async options => {
+    writes.push(options.bundle)
+    return write(options)
+  }
+  registry.nuvio.resolveDestination = async () => assert.fail('no heuristic fallback')
+  let revision = 12
+  let statusRevision = 12
+  let video = 'kitsu:30:12'
+  let requests = 0
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    if (!init.body) return Response.json({ enabled: true, revision: statusRevision })
+    requests++
+    const { sources } = JSON.parse(String(init.body))
+    return Response.json({
+      revision,
+      results: sources.map((ref: any) => ref.kind === 'movie'
+        ? { status: 'ambiguous' }
+        : { status: 'resolved', contentId: 'kitsu:30', videoId: video, expiry: null })
+    })
+  })
+  const engine = createMediaBridgeEngine({
+    adapters: registry,
+    resolveNuvioBundle: async () => assert.fail('no title-based aliases'),
+    async remapperCatalog() {
+      return [
+        { videoId: 'kitsu:30:12', season: 1, episode: 12 },
+        { videoId: 'kitsu:30:13', season: 1, episode: 13 }
+      ]
+    }
+  })
+  const input = { ...engineInput('trakt', 'nuvio'), remapper: {} }
+  await assert.rejects(engine.run(input), /Preview Remapper/)
+  assert.equal(requests, 0)
+  const preview = await engine.preview(input)
+  assert.equal(preview.plan.stats.skipped, 1)
+  assert.equal(preview.plan.stats.ambiguous, 1)
+  assert.equal(preview.plan.stats.remapped, 2)
+  assert.equal(preview.plan.transfer.library.length, 0)
+  assert.equal(preview.plan.transfer.history[0].media.destinationContentId, 'kitsu:30')
+  assert.equal(preview.plan.transfer.history[0].media.ids.imdb, undefined)
+  assert.equal(preview.plan.transfer.progress[0].media.videoId, 'kitsu:30:12')
+  assert.equal(preview.plan.transfer.progress[0].positionMs, 1234)
+  assert.equal(preview.plan.transfer.history[0].watchedAt, 12345)
+  assert.equal(preview.plan.transfer.progress[0].media.destinationEpisodeRemapped, true)
+  const reviewed = { ...input, remapper: { reviewed: preview.remapper! } }
+  revision = 13
+  await assert.rejects(engine.run(reviewed), /changed/)
+  revision = 12
+  statusRevision = 13
+  await assert.rejects(engine.run(reviewed), /changed/)
+  statusRevision = 12
+  video = 'kitsu:30:13'
+  await assert.rejects(engine.run(reviewed), /changed/)
+  video = 'kitsu:30:12'
+  await assert.rejects(engine.run({ ...input, remapper: { reviewed: { ...preview.remapper!, expiry: 1 } } }), /expired/)
+  assert.equal(writes.length, 0)
+  const result = await engine.run(reviewed)
+  assert.equal(writes.length, 1)
+  assert.deepEqual(result.written, { history: 1, progress: 1, library: 0 })
+  assert.equal(requests, 6)
+})
+
+test('verified movie matching never merges by title/year or exposes local server IDs', async t => {
+  const source = createEmptyBundle()
+  const destination = createEmptyBundle()
+  const media: MediaRef = { kind: 'movie', title: 'Same title', year: 2020, ids: { plex: 'private', tmdb: 42 } }
+  source.history.push({ media, watchedAt: 100 })
+  destination.history.push({ media: { ...media, ids: { imdb: 'tt77', stremio: 'tt77' } }, watchedAt: 150 })
+  const state: FakeState = { source, destination, verifyScopes: [] }
+  const engine = createMediaBridgeEngine({ adapters: adapters(state) })
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    assert.deepEqual(JSON.parse(String(init.body)), {
+      target: 'stremio', sources: [{ namespace: 'tmdb', kind: 'movie', id: '42' }]
+    })
+    return Response.json({ revision: 1, results: [{ status: 'resolved', contentId: 'tt11', videoId: 'tt11', expiry: null }] })
+  })
+  const input = { ...engineInput('plex', 'stremio'), remapper: {} }
+  const preview = await engine.preview(input)
+  assert.equal(preview.plan.stats.add, 1)
+  assert.deepEqual(preview.plan.transfer.history[0].media.ids, { imdb: 'tt11', stremio: 'tt11' })
+  destination.history[0].media.ids = { imdb: 'tt11', stremio: 'tt11' }
+  assert.equal((await engine.preview(input)).plan.stats.alreadyPresent, 1)
+  await assert.rejects(engine.preview({ ...engineInput('plex', 'trakt'), remapper: {} }), /Nuvio or Stremio/)
+})
