@@ -1,4 +1,5 @@
 import { defineConfig, type DefaultTheme } from 'vitepress'
+import { decodeHTMLStrict } from 'entities/decode'
 import { generateSidebar } from 'vitepress-sidebar'
 import tailwindcss from '@tailwindcss/vite'
 import { wrapNotebook } from './theme/coolify/prerender'
@@ -187,7 +188,18 @@ export default defineConfig({
     search: {
       provider: 'local',
       options: {
-        miniSearch: { options: { storeFields: ['title', 'titles', 'text'] } }
+        miniSearch: {
+          options: {
+            storeFields: ['title', 'titles', 'text'],
+            // VitePress strips markup but leaves character references in
+            // sections. Decode once before indexing and storing plain text.
+            extractField(entry, field) {
+              const value = entry[field]
+              if (field === 'titles') return value.map((title: string) => decodeHTMLStrict(title))
+              return field === 'title' || field === 'text' ? decodeHTMLStrict(value) : value
+            }
+          }
+        }
       }
     }
   },

@@ -139,7 +139,7 @@ button.translucent:hover, .steps button:hover { background: #19132b; }
 @container be (max-width: 830px) {
   .be-stream { padding: 14px 18px 19px; }
   .be-stream::before { background-position: center, right -35px center; }
-  
+
   .file { max-width: 78%; }
   .preview-strip { max-width: 94%; }
 }

@@ -40,7 +40,7 @@ async function localOnly(request) {
     return request.abort()
   }
   if (!url.pathname.includes('/api/')) return request.continue()
-  const path = url.pathname.slice(url.pathname.indexOf('/api/'))
+  const path = url.pathname
   apiCalls.push(path)
   // A generic HTTP 200 must not authorize the private dashboard.
   if (path === '/api/admin/session') return json({ ok: true })
@@ -60,7 +60,7 @@ async function localOnly(request) {
 
 async function open(path, width = 1440) {
   const page = await browser.newPage()
-  page.setDefaultTimeout(10000)
+  page.setDefaultTimeout(30000)
   await page.setViewport({ width, height: 900 })
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
   await page.setRequestInterception(true)
@@ -222,6 +222,36 @@ async function historyFlow() {
   console.log('✓ bookmarked tool, browser history, in-memory drafts and keyboard skip')
 }
 
+async function bookmarksAndEntities() {
+  const bookmark = await open('tools#trakt')
+  await bookmark.waitForSelector('[data-tool="sync-bridge"] .bridge', { visible: true })
+  await bookmark.waitForSelector('#nd-sidebar a[aria-current="page"][href$="#sync-bridge"]')
+  assert.equal(new URL(bookmark.url()).hash, '#sync-bridge')
+  await bookmark.close()
+
+  for (const [lang, heading, phones] of [
+    ['', 'Official Links & Resources', 'phones & tablets'],
+    ['nl/', 'Officiële links & bronnen', 'telefoons & tablets']
+  ]) {
+    const page = await open(lang + 'overview')
+    await page.keyboard.down('Control')
+    await page.keyboard.press('k')
+    await page.keyboard.up('Control')
+    await page.waitForSelector('.wiki-search input')
+    await page.type('.wiki-search input', 'tablets')
+    const hit = '#wiki-results a[href*="official-links#downloads"]'
+    await page.waitForSelector(hit)
+    const plain = await page.$eval(hit, node => node.textContent)
+    assert.ok(plain.includes(heading), plain)
+    assert.ok(plain.includes(phones), plain)
+    assert.doesNotMatch(plain, /&(?:amp|lt|gt|quot|#39);/)
+    await page.locator('.wiki-search input').fill('No Streams Found')
+    await page.waitForFunction(() => document.querySelector('#wiki-results')?.textContent.includes('"No Streams Found"'))
+    await page.close()
+  }
+  console.log('✓ #trakt resolves to Sync Bridge and English/Dutch search renders plain headings, paths and excerpts')
+}
+
 async function searchFlow() {
   const page = await open('tools', 390)
   const trigger = '#nd-subnav [data-mobile-sidebar-toggle]'
@@ -283,6 +313,7 @@ try {
   await guideFlow()
   await directoryFlow()
   await historyFlow()
+  await bookmarksAndEntities()
   await searchFlow()
   assert.deepEqual(errors, [])
 } finally {

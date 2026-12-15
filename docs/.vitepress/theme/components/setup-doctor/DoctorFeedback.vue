@@ -18,7 +18,7 @@ async function submit(helpful: boolean) {
   const timeout = setTimeout(() => controller.abort(), 10_000)
   try {
     const payload = feedbackPayload(helpful, props.platform, props.issue, props.diagnosis, withBase(siteRoutes.setupDoctor))
-    const response = await fetch(withBase('/api/setup-doctor/feedback'), {
+    const response = await fetch('/api/setup-doctor/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(payload),

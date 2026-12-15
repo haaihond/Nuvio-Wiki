@@ -9,17 +9,24 @@ export const MAX_GROUPS = 400
 export const MAX_TITLE = 2000
 export const MAX_TESTS = 12
 
+const encoder = new TextEncoder()
+export const fits = (json: string) => encoder.encode(json).byteLength <= MAX_BYTES
+
 export function serialize(doc: BadgeDocument) {
-  return serializeBadgeSet(doc.filters, doc.groups, doc.extra)
+  // Formatting and parser defaults can turn an accepted file into a backup
+  // too large to reopen. Prefer readable JSON, then remove whitespace and,
+  // only if needed, the empty defaults that the parser can reconstruct.
+  const { filters, groups, extra } = doc
+  const pretty = serializeBadgeSet(filters, groups, extra)
+  if (fits(pretty)) return pretty
+  const compact = serializeBadgeSet(filters, groups, extra, 'compact')
+  return fits(compact) ? compact : serializeBadgeSet(filters, groups, extra, 'minimal')
 }
 
 export function readSet(payload: string) {
-  if (new TextEncoder().encode(payload).length > MAX_BYTES) throw new Error('Choose a JSON file smaller than 2 MB.')
+  if (!fits(payload)) throw new Error('Choose a JSON file smaller than 2 MB.')
   const doc = parseBadgeDocument(payload.replace(/^\uFEFF/, ''))
   checkSize(doc)
-  // Unknown metadata travels through export, too. Fail at the review step
-  // if an excessively nested input cannot be serialized by the browser.
-  try { JSON.stringify(doc) } catch { throw new Error('This JSON is nested too deeply to edit safely.') }
   return doc
 }
 
@@ -27,6 +34,9 @@ function checkSize(doc: BadgeDocument) {
   if (doc.filters.length > MAX_BADGES || doc.groups.length > MAX_GROUPS) {
     throw new Error('A set can have up to 1,500 badges and 400 groups.')
   }
+  let json: string
+  try { json = serialize(doc) } catch { throw new Error('This JSON is nested too deeply to edit safely.') }
+  if (!fits(json)) throw new Error('This set would exceed the 2 MB backup limit. Remove some badges or metadata first.')
 }
 
 export function availableId(name: string, ids: Set<string>) {

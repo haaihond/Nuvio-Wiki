@@ -3,7 +3,7 @@ import test from 'node:test'
 import { testBadgePattern, validateBadgeDocument, type EditorBadge } from '../badgeEditorUtils.ts'
 import {
   arrangeMatches, availableId, emptyRule, keywordsToPattern, mergeSets,
-  patternToKeywords, readSet, samples, serialize, starterSet, templates
+  MAX_BYTES, patternToKeywords, readSet, samples, serialize, starterSet, templates
 } from './model.ts'
 
 function check(filters: EditorBadge[], stream: string, groups = false) {
@@ -94,4 +94,22 @@ test('invalid input fails before replacing a draft', () => {
   assert.throws(() => readSet('{"filters":[],"groups":true}'), /array/)
   assert.throws(() => readSet(JSON.stringify({ filters: Array(1501).fill({}) })), /1,500/)
   assert.throws(() => readSet('x'.repeat(2_097_153)), /2 MB/)
+})
+
+test('accepted UTF-8 sets stay readable at the byte limit, including unknown metadata', () => {
+  const input = {
+    metadata: { note: 'é', empty: '', payload: '' },
+    filters: [
+      { id: 'one', name: 'One', pattern: 'one', custom: { empty: '' } },
+      { id: 'two', name: 'Two', pattern: 'two', isEnabled: false }
+    ]
+  }
+  input.metadata.payload = 'a'.repeat(MAX_BYTES - 178 - Buffer.byteLength(JSON.stringify(input)))
+  const set = readSet(JSON.stringify(input))
+  const backup = serialize(set)
+  assert.ok(Buffer.byteLength(backup) <= MAX_BYTES)
+  assert.deepEqual(readSet(backup), set)
+  assert.equal(serialize(readSet(backup)), backup)
+  assert.throws(() => mergeSets(set, starterSet()), /2 MB/)
+  assert.throws(() => readSet(JSON.stringify(input) + ' '.repeat(179)), /2 MB/)
 })

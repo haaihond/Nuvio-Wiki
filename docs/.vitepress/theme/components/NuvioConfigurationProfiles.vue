@@ -331,7 +331,7 @@ async function loadSharedProfile() {
   }
   loadBusy.value = true
   try {
-    const response = await fetch(withBase(`/api/setup-profiles/${encodeURIComponent(code)}`), {
+    const response = await fetch(`/api/setup-profiles/${encodeURIComponent(code)}`, {
       headers: { Accept: 'application/json' }
     })
     const body = await response.json().catch(() => null)
@@ -355,7 +355,7 @@ async function createShareCode() {
   shareBusy.value = true
   shareError.value = ''
   try {
-    const response = await fetch(withBase('/api/setup-profiles'), {
+    const response = await fetch('/api/setup-profiles', {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({ profile: validation.value.profile })

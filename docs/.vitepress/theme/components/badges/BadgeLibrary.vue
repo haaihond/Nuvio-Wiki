@@ -16,7 +16,7 @@ const props = defineProps<{
   compact?: boolean
 }>()
 const emit = defineEmits<{
-  select: [index: number]
+  select: [index: number, keyboard: boolean]
   toggle: [indices: number[], enabled: boolean]
   add: [group: string]
   groups: []
@@ -136,7 +136,7 @@ defineExpose({ reveal, clear })
           <GripVertical :size="15" />
         </span>
         <button type="button" class="pick" :aria-current="index === i ? 'true' : undefined"
-          @click="emit('select', i)">
+          @click="emit('select', i, $event.detail === 0)">
           <span class="symbol" :style="{ '--chip-color': androidColorToHex(badge.borderColor || badge.tagColor) }">
             <component :is="Object.hasOwn(icons, badge.groupId) ? icons[badge.groupId] : Tag" :size="17" aria-hidden="true" />
           </span>
@@ -206,5 +206,25 @@ defineExpose({ reveal, clear })
   .be-library .handle { display: none; }
   .filters { grid-template-columns: 1fr; }
   .filters .be-input { font-size: 16px; }
+}
+/* Keep results beside the filters on short screens. A single column
+   plus a fixed-height flex list can leave the list with no height. */
+@media (min-width: 520px) and (max-height: 580px) {
+  .be-library.be-in-modal {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr) auto;
+    column-gap: 14px;
+    min-height: 180px;
+  }
+  .be-in-modal .bar { grid-row: 1 / -1; overflow-y: auto; gap: 8px; padding: 0 2px; }
+  .be-in-modal .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .be-in-modal .filters .be-row { flex-wrap: wrap; }
+  .be-in-modal .be-list { height: auto; }
+  .be-in-modal footer { flex-wrap: wrap; margin-top: 4px; }
+}
+@media (max-width: 519px) and (max-height: 580px) {
+  .be-library.be-in-modal { height: auto; }
+  .be-in-modal .be-list { flex: none; height: auto; overflow: visible; }
 }
 </style>

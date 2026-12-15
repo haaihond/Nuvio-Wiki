@@ -42,10 +42,10 @@ const libraryProps = computed(() => ({
 const actions = { select: choose, add: startAdd, move, toggle, groups: () => { dialog.value = 'groups' as const } }
 
 function close() { dialog.value = null }
-function choose(next: number) {
+function choose(next: number, keyboard = false) {
   select(next)
   if (dialog.value === 'library') close()
-  nextTick(() => library.value?.reveal())
+  reveal(keyboard ? 'name' : undefined)
 }
 function reveal(field?: string) {
   nextTick(() => {
@@ -233,6 +233,9 @@ onUnmounted(() => window.removeEventListener('keydown', shortcuts))
     </div>
 
     <div class="be-layout">
+      <button v-if="badge" type="button" class="be-skip be-link" @click="inspector?.focus('name')">
+        Skip to badge editor
+      </button>
       <BadgeLibrary ref="library" v-bind="libraryProps" v-on="actions" class="be-panel desktop" />
       <BadgeInspector v-if="badge" :key="revision" ref="inspector" class="be-panel" :badge="badge" :index="index" :total="doc.filters.length"
         :names="groups" :issues="fields" :pending="pending" :error="error" :status="preview.status[index]"

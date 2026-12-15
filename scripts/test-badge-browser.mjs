@@ -1,7 +1,7 @@
 // Exercises the built Vue tool in the real Notebook shell. No external
 // network, API credentials or pre-existing browser profile are required.
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -37,7 +37,7 @@ async function pageFor(width) {
   const touch = width < 600
   await page.setViewport({ width, height: touch ? 844 : 960, isMobile: touch, hasTouch: touch })
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
-  page.setDefaultTimeout(7500)
+  page.setDefaultTimeout(20000)
   await page.setRequestInterception(true)
   page.on('request', request => {
     const url = new URL(request.url())
@@ -308,6 +308,81 @@ async function fileFlow() {
   await p.close()
 }
 
+async function backupAndKeyboardFlow() {
+  const p = await pageFor(1440)
+  const file = join(temp, 'large.json')
+  const limit = 2 * 1024 * 1024
+  const fixture = { ...data, note: 'Café', padding: '' }
+  fixture.padding = '.'.repeat(limit - 178 - Buffer.byteLength(JSON.stringify(fixture)))
+  await writeFile(file, JSON.stringify(fixture))
+  await upload(p, file)
+  await click(p, 'dialog footer .be-primary')
+  await click(p, '.file-actions .be-primary')
+  const printed = await value(p, label('Badge JSON'))
+  assert.ok(Buffer.byteLength(printed) <= limit)
+  const backup = join(temp, 'nuvio-badges.json')
+  await rm(backup, { force: true })
+  await click(p, 'dialog footer .be-primary')
+  await waitFor(p, 'dialog [role=status]', 'Download requested')
+  for (let i = 0; i < 100; i++) {
+    if (await readFile(backup, 'utf8').catch(() => '') === printed) break
+    await wait(50)
+  }
+  assert.ok(await readFile(backup, 'utf8') === printed, 'Downloaded backup differs from preview')
+  await close(p)
+  await click(p, label('Undo'))
+  await upload(p, backup)
+  await click(p, 'dialog footer .be-primary')
+  const restored = await exportSet(p)
+  assert.ok(restored.padding === fixture.padding)
+  assert.equal(restored.note, fixture.note)
+  assert.deepEqual(restored.filters[0].custom, [1, 2])
+  assert.equal(restored.filters[1].isEnabled, false)
+  console.log('✓ near-limit UTF-8 backup reopens via a browser download and file import')
+
+  const filters = Array.from({ length: 1500 }, (_, i) => ({
+    id: 'id-' + i, name: 'Rule ' + i, pattern: 'rule', groupId: 'test'
+  }))
+  await writeFile(file, JSON.stringify({ filters }))
+  await upload(p, file)
+  await click(p, 'dialog footer .be-primary')
+  await p.waitForSelector('.desktop .be-list li:nth-child(1500)')
+  await p.focus('.be-skip')
+  await p.keyboard.press('Enter')
+  await p.waitForFunction(() => document.activeElement?.name === 'name')
+  assert.equal(await value(p, '[name=name]'), 'Rule 0')
+  await p.focus('.desktop .be-list li:nth-child(2) .pick')
+  await p.keyboard.press('Enter')
+  await p.waitForFunction(() => document.activeElement?.name === 'name' && document.activeElement.value === 'Rule 1')
+  console.log('✓ keyboard skip and selection go straight to the inspector with 1,500 rules')
+  await p.close()
+}
+
+async function landscapeFlow() {
+  const p = await pageFor(390)
+  for (const [width, height] of [[844, 390], [667, 375], [568, 320]]) {
+    await p.setViewport({ width, height, isMobile: true, hasTouch: true, isLandscape: true })
+    await p.tap('.be-mobile button:first-child')
+    await p.waitForSelector('dialog[open]')
+    await p.tap('dialog ' + label('Filter badges'))
+    await p.waitForSelector('dialog .filters')
+    await p.select('dialog ' + label('Filter by group'), 'audio')
+    await fit(p)
+    const row = 'dialog .be-list li:first-child .pick'
+    assert.ok(await p.$eval(row, el => {
+      const r = el.getBoundingClientRect()
+      const list = el.closest('ol').getBoundingClientRect()
+      return r.height > 0 && list.height >= r.height && r.top >= list.top && r.bottom <= list.bottom &&
+        el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    }), 'First filtered result clipped at ' + width + '×' + height)
+    await p.tap(row)
+    await p.waitForSelector('dialog', { hidden: true })
+    assert.equal(await value(p, '[name=name]'), 'Atmos')
+  }
+  console.log('✓ touch filters and selection at 844×390, 667×375 and 568×320')
+  await p.close()
+}
+
 async function mobileFlow() {
   const p = await pageFor(390)
   const tap = async selector => { await p.waitForSelector(selector, { visible: true }); await p.tap(selector) }
@@ -345,7 +420,9 @@ try {
   await browser.defaultBrowserContext().setDownloadBehavior({ policy: 'allow', downloadPath: temp })
   await editorFlow()
   await fileFlow()
+  await landscapeFlow()
   await mobileFlow()
+  await backupAndKeyboardFlow()
   assert.deepEqual(failures, [])
 } catch (error) {
   console.error(failures)

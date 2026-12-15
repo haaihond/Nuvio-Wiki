@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { withBase } from 'vitepress'
 import {
   AlertCircle, ArrowUpRight, CheckCircle2, ChevronDown, CircleHelp,
   CircleX, Info, ListFilter, RefreshCw, Search, SearchX, TriangleAlert
@@ -188,7 +187,7 @@ async function loadStatus(manual = false) {
 
   try {
     const provider = selectedProvider.value
-    const response = await fetch(`${withBase('/api/status')}?provider=${encodeURIComponent(provider)}`, {
+    const response = await fetch(`/api/status?provider=${encodeURIComponent(provider)}`, {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
       cache: 'no-store'

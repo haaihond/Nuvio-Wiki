@@ -17,7 +17,7 @@ const request = new AbortController()
 onMounted(async () => {
   const timeout = setTimeout(() => request.abort(), 8_000)
   try {
-    const response = await fetch(withBase('/api/status') + '?provider=ibbylabs', {
+    const response = await fetch('/api/status?provider=ibbylabs', {
       headers: { Accept: 'application/json' }, signal: request.signal, cache: 'no-store'
     })
     status.value = response.ok ? monitorState(await response.json()) : 'unknown'

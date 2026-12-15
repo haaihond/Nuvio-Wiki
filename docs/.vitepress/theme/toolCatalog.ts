@@ -48,5 +48,6 @@ export const tools = [
 export type ToolId = (typeof tools)[number]['id']
 
 export function toolFromHash(hash: string) {
+  if (hash === '#trakt') hash = '#sync-bridge'
   return tools.find(tool => hash === '#' + tool.id)
 }

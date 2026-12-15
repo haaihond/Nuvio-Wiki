@@ -902,6 +902,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================
 
+entities 7.0.1 (BSD-2-Clause)
 entities 9.0.0 (BSD-2-Clause)
 
 Copyright (c) Felix Böhm

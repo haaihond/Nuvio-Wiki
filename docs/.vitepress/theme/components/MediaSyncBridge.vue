@@ -908,7 +908,7 @@ function updatePlexServer(slot: BridgeSlot, event: Event) {
 }
 
 function oauthUrl(path: string) {
-  return new URL(withBase(path), window.location.origin).toString()
+  return new URL(path, window.location.origin).toString()
 }
 
 async function connectOAuth(slot: BridgeSlot) {
@@ -926,7 +926,7 @@ async function connectOAuth(slot: BridgeSlot) {
   globalError.value = ''
   appendLog(`Opening ${SERVICE_DEFINITIONS[service].label} authorization for the ${slotLabel(slot).toLowerCase()}...`)
   try {
-    const response = await fetch(withBase(`/api/${service}/login-url`), {
+    const response = await fetch(`/api/${service}/login-url`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ return_origin: window.location.origin })

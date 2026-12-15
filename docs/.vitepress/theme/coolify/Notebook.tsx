@@ -145,7 +145,7 @@ export function Notebook({ page, site, bridge = prerenderBridge }: Props) {
   const full = page.frontmatter.aside === false || page.isNotFound
   const path = page.relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '')
   const tool = path === 'tools' && toolFromHash(hash)
-  const pathname = normalize(site.base + path) + (tool ? hash : '')
+  const pathname = normalize(site.base + path) + (tool ? '#' + tool.id : '')
   useEffect(() => {
     const update = () => setHash(location.hash)
     update()

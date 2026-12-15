@@ -308,24 +308,25 @@ export function parseBadgePayload(payload: string): EditorBadge[] {
   return parseBadgeDocument(payload).filters
 }
 
-function serializableBadge({ extra, ...badge }: EditorBadge): Record<string, unknown> {
-  return { ...extra, ...badge }
-}
-
-function serializableGroup({ extra, ...group }: BadgeGroup): Record<string, unknown> {
-  return { ...extra, ...group }
-}
-
 export function serializeBadgeSet(
   badges: EditorBadge[],
   groups: BadgeGroup[] = [],
-  extra: Record<string, unknown> = {}
+  extra: Record<string, unknown> = {},
+  format: 'pretty' | 'compact' | 'minimal' = 'pretty'
 ): string {
+  function row({ extra, ...fields }: EditorBadge | BadgeGroup) {
+    // Omit only empty editor fields when space is tight. The parser
+    // restores them as ''. Never filter unknown metadata or booleans.
+    const values = format === 'minimal'
+      ? Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== ''))
+      : fields
+    return { ...extra, ...values }
+  }
   return JSON.stringify({
     ...extra,
-    filters: badges.map(serializableBadge),
-    groups: groups.map(serializableGroup)
-  }, null, 2)
+    filters: badges.map(row),
+    groups: groups.map(row)
+  }, null, format === 'pretty' ? 2 : 0)
 }
 
 export function validateBadgeDocument(badges: EditorBadge[], groups: BadgeGroup[]): BadgeIssue[] {

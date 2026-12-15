@@ -4,6 +4,7 @@ import { withBase } from 'vitepress'
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Copy, Download } from '@lucide/vue'
 import type { BadgeIssue, EditorBadge } from '../badgeEditorUtils'
 import Modal from './Modal.vue'
+import { fits } from './model'
 
 const props = defineProps<{ json: string, issues: BadgeIssue[], filters: EditorBadge[], groups: number }>()
 const emit = defineEmits<{ close: [], edit: [issue: BadgeIssue] }>()
@@ -54,6 +55,9 @@ function download() {
 <template>
   <Modal title="Export badges" @close="emit('close')">
     <div class="be-stack">
+      <p v-if="!fits(json)" role="alert" class="be-warn">
+        This file is over 2 MB. You can save the JSON, but to reopen it here, reduce the set or undo your last change first.
+      </p>
       <div class="be-row">
         <CircleAlert v-if="errors.length" class="be-error" :size="22" />
         <CircleCheck v-else class="be-ok" :size="22" />

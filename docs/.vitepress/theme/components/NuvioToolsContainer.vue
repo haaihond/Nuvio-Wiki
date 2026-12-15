@@ -51,6 +51,10 @@ async function copyLink() {
 
 function syncHash(event?: Event) {
   const next = toolFromHash(location.hash)
+  if (next && location.hash !== '#' + next.id) {
+    // Migrate old bookmarks without adding a dead entry to Back/Forward.
+    history.replaceState(history.state, '', '#' + next.id)
+  }
   if (next === active.value) return
   active.value = next
   copied.value = 'idle'

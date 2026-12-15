@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, nextTick, onBeforeUnmount, onDeactivated, watch } from 'vue'
-import { useData, withBase } from 'vitepress'
+import { useData } from 'vitepress'
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, Circle, CircleAlert, CircleCheck,
   CloudLightning, ExternalLink, Eye, EyeOff, Globe, LoaderCircle, LockKeyhole,
@@ -533,7 +533,7 @@ async function loadProfileOptions(): Promise<boolean> {
   profilesLoading.value = true
   errors.profiles = ''
   try {
-    const response = await fetch(withBase('/api/ai/profiles'), {
+    const response = await fetch('/api/ai/profiles', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: form.email, password: form.nuvioPassword })
@@ -637,7 +637,7 @@ async function renderPenguplayChallenge() {
   errors.penguplayAuth = ''
   try {
     const [response] = await Promise.all([
-      fetch(withBase('/api/penguplay/turnstile-config')),
+      fetch('/api/penguplay/turnstile-config'),
       loadTurnstileScript()
     ])
     const data = await response.json().catch(() => ({}))
@@ -691,7 +691,7 @@ async function createPenguplayConnection(): Promise<boolean> {
       return false
     }
 
-    const response = await fetch(withBase('/api/penguplay/create'), {
+    const response = await fetch('/api/penguplay/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ turnstileToken: token })
@@ -941,7 +941,7 @@ async function submitSetup() {
           }
         : { ...form, setupPath: 'debrid' }
 
-    const response = await fetch(withBase('/api/ai/setup'), {
+    const response = await fetch('/api/ai/setup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)

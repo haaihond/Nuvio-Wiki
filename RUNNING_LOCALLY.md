@@ -149,6 +149,7 @@ Run these from the repository root unless noted otherwise.
 | `npm run docs:preview` | Preview the most recent production build locally |
 | `npm run check:notebook` | Type-check the Notebook shell, its framework adapter and the Vue tools |
 | `npm run test:notebook` | Exercise the most recent build with Chromium on loopback |
+| `npm run test:wiki-proxy` | Test the VitePress dev server at `/wiki/` against a temporary backend. Stop any local server on port 3001 first. |
 | `npm run test:badge-editor` | Check badge matching, serialization and keyword rules |
 | `npm run test:badge-browser` | Exercise editing, touch layouts, downloads and imports on the latest build |
 | `npm --prefix server test` | Run the backend tests |
@@ -244,4 +245,20 @@ when the reader changes theme, opens a menu or switches tools.
   `npm run docs:build` and `npm run test:notebook`. These browser checks
   use only local test responses for APIs and never sign in to a real account.
   If Puppeteer needs a browser, follow the same setup as for Mermaid.
-  Keep `VITEPRESS_BASE` the same for build and test when using a subpath.
+  Run the tool unit suites **after** building, since guide checks inspect
+  the rendered output. Also run `npm run test:badge-browser` and
+  `npm run test:wiki-proxy` for changes to tools or proxy routes.
+
+### Base paths and API routes
+
+`VITEPRESS_BASE` applies to pages and static assets, **not** to the API.
+Keep the same value for the build and its browser tests. For example, with
+`VITEPRESS_BASE=/wiki/`, status is at `/wiki/status` but reads `/api/status`
+on the same origin. The API proxy and OAuth callbacks stay at `/api/…`.
+
+The local proxy test checks the actual dev server, the status page and the
+shared setup redirect at `/wiki/setup/ABC234` with a disposable backend. It
+does not exercise external services or authorize any accounts. Production
+is configured for `/`; hosting under another path also needs matching
+static-file and shared-link rewrites. A static preview alone cannot verify
+those production routes.
