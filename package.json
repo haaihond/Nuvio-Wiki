@@ -9,21 +9,33 @@
     "docs:dev": "npm run docs:mermaid && vitepress dev docs",
     "docs:build": "npm run docs:mermaid && vitepress build docs && node scripts/check-internal-links.mjs",
     "docs:preview": "vitepress preview docs",
+    "test:notebook": "node scripts/test-notebook.mjs",
+    "test:wiki-proxy": "node scripts/test-wiki-proxy.mjs",
+    "check:notebook": "vue-tsc -p docs/.vitepress/theme",
     "docs:fix": "node scripts/update-docs.mjs",
     "server:dev": "npm --prefix server run dev",
     "test:setup-doctor": "node --test docs/.vitepress/theme/components/setupDoctorData.test.ts",
     "test:ai-markdown": "node --test docs/.vitepress/theme/components/aiMarkdown.test.ts",
-    "test:badge-editor": "node --test docs/.vitepress/theme/components/badgeEditorUtils.test.ts",
+    "test:badge-editor": "node --test docs/.vitepress/theme/components/badgeEditorUtils.test.ts docs/.vitepress/theme/components/badges/model.test.ts",
+    "test:badge-browser": "node scripts/test-badge-browser.mjs",
     "test:media-bridge": "node --test docs/.vitepress/theme/components/mediaBridgeCore.test.ts docs/.vitepress/theme/components/mediaBridgeIdentity.test.ts docs/.vitepress/theme/components/mediaBridgePlan.test.ts docs/.vitepress/theme/components/mediaBridgeEngine.test.ts docs/.vitepress/theme/components/mediaBridgeProviders.test.ts docs/.vitepress/theme/components/stremioNuvioMigration.test.ts docs/.vitepress/theme/components/stremioWatched.test.ts docs/.vitepress/theme/components/traktExport.test.ts",
     "test:configuration-profiles": "node --test docs/.vitepress/theme/components/configurationProfiles.test.ts server/profile-shares.test.js",
     "test:profile-transfer": "node --test docs/.vitepress/theme/components/profileTransferMerge.test.ts"
   },
   "devDependencies": {
     "@mermaid-js/mermaid-cli": "11.16.0",
+    "@tailwindcss/vite": "4.2.1",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.7",
     "concurrently": "^10.0.3",
+    "entities": "7.0.1",
     "puppeteer": "25.3.0",
+    "tailwindcss": "4.2.1",
+    "typescript": "5.9.3",
+    "vite": "^6.4.2",
     "vitepress": "^1.6.4",
-    "vitepress-sidebar": "^1.36.1"
+    "vitepress-sidebar": "^1.36.1",
+    "vue-tsc": "3.1.8"
   },
   "overrides": {
     "esbuild": "^0.28.1",
@@ -31,6 +43,14 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.2.8",
-    "fflate": "^0.8.3"
+    "@lucide/vue": "1.7.0",
+    "fflate": "^0.8.3",
+    "fumadocs-core": "16.8.5",
+    "fumadocs-ui": "16.8.5",
+    "lucide-react": "1.7.0",
+    "minisearch": "7.2.0",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "reicon-react": "1.1.1"
   }
 }

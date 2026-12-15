@@ -41,6 +41,10 @@ jobs:
       - name: Test deployment activation and rollback
         run: bash deploy/test-activation.sh
 
+      - name: Type-check Notebook and Vue tools
+        if: github.event_name == 'pull_request'
+        run: npm run check:notebook
+
       - name: Build docs and verify links
         env:
           VITEPRESS_BASE: /
@@ -50,6 +54,25 @@ jobs:
             scripts/render-mermaid.mjs
           grep -Fq "puppeteer.launch({ headless: 'shell', args: ['--no-sandbox'] })" scripts/render-mermaid.mjs
           npm run docs:build
+
+      # Some guide and tool tests read the generated pages. Keep these
+      # checks after the build and separate from production packaging.
+      - name: Test tools and generated guides
+        if: github.event_name == 'pull_request'
+        run: |
+          npm run test:setup-doctor
+          npm run test:ai-markdown
+          npm run test:badge-editor
+          npm run test:media-bridge
+          npm run test:configuration-profiles
+          npm run test:profile-transfer
+
+      - name: Test Notebook, badge editing and local development proxy
+        if: github.event_name == 'pull_request'
+        run: |
+          npm run test:notebook
+          npm run test:badge-browser
+          npm run test:wiki-proxy
 
       - name: Package production release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

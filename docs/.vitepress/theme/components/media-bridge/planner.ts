@@ -440,7 +440,7 @@ function progressStateLabel(record: ProgressRecord): string {
 function listProvenanceLabel(record: LibraryRecord): string {
   if (!record.lists.length) return 'None'
   return record.lists.map(list => {
-    const details = [list.service, list.kind]
+    const details: string[] = [list.service, list.kind]
     if (list.name) details.push(`“${list.name}”`)
     if (list.listId) details.push(`ID ${list.listId}`)
     return details.join(' · ')

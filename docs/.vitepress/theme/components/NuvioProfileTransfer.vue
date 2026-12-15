@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onActivated, onMounted, reactive, ref } from 'vue'
+import {
+  ArrowRight, CheckCircle2, ChevronDown, CircleAlert, Download, FileJson,
+  LockKeyhole, LogIn, LogOut, Settings2, Upload, UserRound
+} from '@lucide/vue'
+import { LANGUAGE_OPTIONS, PLAYER_ENGINE_OPTIONS, TARGET_OPTIONS, optionLabel } from './profile-tools/choices'
+import ProfileMode from './profile-tools/ProfileMode.vue'
+import ProfileNote from './profile-tools/ProfileNote.vue'
+import './profile-tools/profile.css'
 import {
   addonMergeKey,
   collectionMergeKey,
@@ -172,6 +180,10 @@ const ARRAY_CATEGORIES = new Set<CategoryKey>([
   'collections'
 ])
 
+const modes = [
+  { value: 'export', label: 'Export', icon: Download },
+  { value: 'import', label: 'Import', icon: Upload }
+] as const
 const mode = ref<TransferMode>('export')
 const authForm = reactive({ email: '', password: '' })
 const session = ref<NuvioSession | null>(null)
@@ -190,6 +202,10 @@ const exportWarnings = ref<string[]>([])
 const exportProgress = reactive({ current: 0, total: 0 })
 
 const fileInput = ref<HTMLInputElement | null>(null)
+const readingFile = ref(false)
+const reviewHeading = ref<HTMLElement | null>(null)
+const reviewButton = ref<HTMLButtonElement | null>(null)
+const resultHeading = ref<HTMLElement | null>(null)
 const importBackup = ref<ProfileBackup | null>(null)
 const importFileName = ref('')
 const lastCreatedBackup = ref<ProfileBackup | null>(null)
@@ -206,11 +222,12 @@ const importProgress = reactive({ current: 0, total: 0 })
 const receivedConfigurationProfile = ref<ConfigurationProfile | null>(null)
 const configurationProfileError = ref('')
 
-const isConnected = computed(() => Boolean(session.value?.access_token))
+const isConnected = computed(() => Boolean(session.value?.access_token) && !authBusy.value)
+const busy = computed(() => readingFile.value || exportBusy.value || importBusy.value)
 const exportProfile = computed(() => profiles.value.find(
   profile => Number(profile.profile_index) === Number(exportProfileId.value)
 ))
-const importProfile = computed(() => profiles.value.find(
+const importProfile = computed(() => importProfileId.value === '' ? undefined : profiles.value.find(
   profile => Number(profile.profile_index) === Number(importProfileId.value)
 ))
 const importProfileLabel = computed(() => (
@@ -247,6 +264,21 @@ const emptyReplaceDefinitions = computed(() => selectedImportDefinitions.value.f
     && Array.isArray(value)
     && value.length === 0
 }))
+const categories = computed(() => mode.value === 'export' ? CATEGORY_DEFINITIONS : includedImportDefinitions.value)
+const selection = computed(() => mode.value === 'export' ? exportSelection.value : importSelection.value)
+const showChoices = computed({
+  get: () => mode.value === 'export' ? showExportChoices.value : showImportChoices.value,
+  set(value: boolean) {
+    if (mode.value === 'export') showExportChoices.value = value
+    else showImportChoices.value = value
+  }
+})
+const hasFailures = computed(() => importResults.value.some(result => result.status === 'error'))
+const inherited = computed(() => [
+  exportSelection.value.has('addons') && exportProfile.value?.uses_primary_addons && 'add-ons',
+  exportSelection.value.has('plugins') && exportProfile.value?.uses_primary_plugins && 'plugins'
+].filter(Boolean).join(' and '))
+
 const receivedAddonLabels = computed(() => (
   receivedConfigurationProfile.value?.addons.map(addon => catalogLabel(ADDON_CATALOG, addon.id)) ?? []
 ))
@@ -255,13 +287,20 @@ const receivedCredentialLabels = computed(() => (
 ))
 
 function loadReceivedConfigurationProfile() {
+  let serialized: string | null
   try {
-    const serialized = window.sessionStorage.getItem(PROFILE_TRANSFER_STORAGE_KEY)
+    serialized = window.sessionStorage.getItem(PROFILE_TRANSFER_STORAGE_KEY)
     if (!serialized) return
-    receivedConfigurationProfile.value = normalizeConfigurationProfile(JSON.parse(serialized))
-    configurationProfileError.value = ''
     window.sessionStorage.removeItem(PROFILE_TRANSFER_STORAGE_KEY)
   } catch {
+    // A transfer does not require browser storage. Only the optional setup handoff does.
+    return
+  }
+  try {
+    receivedConfigurationProfile.value = normalizeConfigurationProfile(JSON.parse(serialized))
+    configurationProfileError.value = ''
+  } catch {
+    receivedConfigurationProfile.value = null
     configurationProfileError.value = 'The shared setup plan could not be opened. No profile data was imported.'
   }
 }
@@ -290,10 +329,6 @@ function catalogLabel(catalog: unknown, id: string) {
   return id.replace(/-/g, ' ').replace(/\b\w/g, character => character.toUpperCase())
 }
 
-function targetDeviceLabel(target: string) {
-  return target.replace(/-/g, ' ').replace(/\b\w/g, character => character.toUpperCase())
-}
-
 function storeConfigurationDraft(profile: ConfigurationProfile) {
   window.sessionStorage.setItem(
     CONFIGURATION_PROFILE_DRAFT_STORAGE_KEY,
@@ -303,8 +338,12 @@ function storeConfigurationDraft(profile: ConfigurationProfile) {
 
 function editReceivedConfigurationProfile() {
   if (!receivedConfigurationProfile.value) return
-  storeConfigurationDraft(receivedConfigurationProfile.value)
-  window.location.hash = 'configuration-profiles'
+  try {
+    storeConfigurationDraft(receivedConfigurationProfile.value)
+    window.location.hash = 'configuration-profiles'
+  } catch {
+    configurationProfileError.value = 'Allow temporary storage in this browser to edit the plan.'
+  }
 }
 
 function createSafeShareDraft() {
@@ -350,13 +389,28 @@ function resetImportReview() {
   importReviewOpen.value = false
 }
 
-function setRestoreStrategy(nextStrategy: RestoreStrategy) {
-  if (restoreStrategy.value === nextStrategy) return
-  restoreStrategy.value = nextStrategy
+function clearImportResult() {
   importError.value = ''
   importStatus.value = ''
   importResults.value = []
   resetImportReview()
+}
+
+function clearExportResult() {
+  exportError.value = ''
+  exportStatus.value = ''
+  exportWarnings.value = []
+}
+
+function setRestoreStrategy(nextStrategy: RestoreStrategy) {
+  if (restoreStrategy.value === nextStrategy) return
+  restoreStrategy.value = nextStrategy
+  clearImportResult()
+}
+
+function goBack() {
+  resetImportReview()
+  nextTick(() => reviewButton.value?.focus())
 }
 
 function openImportReview() {
@@ -372,42 +426,31 @@ function openImportReview() {
     importError.value = 'Choose at least one type of data to import.'
     return
   }
-  importError.value = ''
+  clearImportResult()
   importReviewOpen.value = true
+  nextTick(() => reviewHeading.value?.focus())
 }
 
-function toggleExportCategory(key: CategoryKey) {
-  const next = new Set(exportSelection.value)
+function setSelection(next: Set<CategoryKey>) {
+  if (busy.value) return
+  if (mode.value === 'export') {
+    exportSelection.value = next
+    clearExportResult()
+  } else {
+    importSelection.value = next
+    clearImportResult()
+  }
+}
+
+function toggleCategory(key: CategoryKey) {
+  const next = new Set(selection.value)
   next.has(key) ? next.delete(key) : next.add(key)
-  exportSelection.value = next
-}
-
-function toggleImportCategory(key: CategoryKey) {
-  const next = new Set(importSelection.value)
-  next.has(key) ? next.delete(key) : next.add(key)
-  importSelection.value = next
-  resetImportReview()
-}
-
-function selectAllExport() {
-  exportSelection.value = new Set(CATEGORY_DEFINITIONS.map(({ key }) => key))
-}
-
-function clearExportSelection() {
-  exportSelection.value = new Set()
-}
-
-function selectAllImport() {
-  importSelection.value = new Set(includedImportDefinitions.value.map(({ key }) => key))
-  resetImportReview()
-}
-
-function clearImportSelection() {
-  importSelection.value = new Set()
-  resetImportReview()
+  setSelection(next)
 }
 
 function setMode(nextMode: TransferMode) {
+  if (busy.value || mode.value === nextMode) return
+  resetImportReview()
   mode.value = nextMode
   exportError.value = ''
   importError.value = ''
@@ -500,6 +543,7 @@ async function nuvioRest(path: string, params: Record<string, string | number>) 
 }
 
 async function signIn() {
+  if (authBusy.value) return
   if (!authForm.email.trim() || !authForm.password) {
     authError.value = 'Enter your Nuvio email and password.'
     return
@@ -881,6 +925,7 @@ function safeFilename(value: string) {
 }
 
 async function runExport() {
+  if (busy.value || !isConnected.value) return
   const profile = exportProfile.value
   if (!profile) {
     exportError.value = 'Select a Nuvio profile.'
@@ -969,6 +1014,9 @@ async function runExport() {
 }
 
 function validateBackup(value: unknown): ProfileBackup {
+  if (isRecord(value) && value.format === 'nuvio-configuration-profile') {
+    throw new Error('This is a setup guide. Choose a private JSON backup created with Export instead.')
+  }
   if (!isRecord(value) || value.format !== 'nuvio-profile-export') {
     throw new Error('This is not a Nuvio profile file.')
   }
@@ -1040,34 +1088,27 @@ function validateBackup(value: unknown): ProfileBackup {
 }
 
 async function loadImportFile(file?: File) {
-  if (!file) return
+  if (!file || busy.value || importReviewOpen.value) return
 
-  importError.value = ''
-  importResults.value = []
-  importStatus.value = ''
+  readingFile.value = true
+  importBackup.value = null
+  importFileName.value = ''
+  importSelection.value = new Set()
   importProfileId.value = ''
   showImportChoices.value = false
-  resetImportReview()
-
-  if (file.size > MAX_IMPORT_FILE_SIZE) {
-    importBackup.value = null
-    importSelection.value = new Set()
-    importError.value = 'The selected file is larger than the 50 MB safety limit.'
-    return
-  }
+  clearImportResult()
 
   try {
+    if (file.size > MAX_IMPORT_FILE_SIZE) throw new Error('The selected file is larger than the 50 MB safety limit.')
     const parsed = JSON.parse(await file.text())
     const backup = validateBackup(parsed)
     setLoadedBackup(backup, file.name)
   } catch (error) {
-    importBackup.value = null
-    importFileName.value = ''
-    importSelection.value = new Set()
     importError.value = error instanceof SyntaxError
       ? 'This file is damaged or is not a Nuvio profile file.'
       : errorMessage(error)
   } finally {
+    readingFile.value = false
     if (fileInput.value) fileInput.value.value = ''
   }
 }
@@ -1301,6 +1342,7 @@ async function importCategory(
 }
 
 async function runImport() {
+  if (busy.value || !isConnected.value) return
   const backup = importBackup.value
   if (!backup) {
     importError.value = 'Choose a Nuvio profile file first.'
@@ -1364,1648 +1406,384 @@ async function runImport() {
 
   resetImportReview()
   importBusy.value = false
+  nextTick(() => resultHeading.value?.focus())
 }
 </script>
 
 <template>
-  <div class="profile-transfer">
-    <p v-if="configurationProfileError" class="error-panel" role="alert">
-      {{ configurationProfileError }}
-    </p>
-
-    <section
-      v-if="receivedConfigurationProfile"
-      class="shared-configuration-card"
-      aria-labelledby="shared-configuration-heading"
-    >
-      <div class="shared-configuration-copy">
-        <span class="eyebrow">Shared setup plan</span>
-        <h3 id="shared-configuration-heading">{{ receivedConfigurationProfile.name }}</h3>
-        <p>
-          This safe plan is for {{ targetDeviceLabel(receivedConfigurationProfile.targetDevice) }}.
-          It contains preferences and placeholders only; Profile Transfer will not invent or push undocumented app-setting keys.
-        </p>
+  <div class="wiki-tool not-prose profile-tool tool-stack">
+    <ProfileNote v-if="configurationProfileError" tone="error">{{ configurationProfileError }}</ProfileNote>
+    <section v-if="receivedConfigurationProfile" class="tool-panel tool-stack" aria-label="Shared setup plan">
+      <div class="profile-toolbar">
+        <h2>{{ receivedConfigurationProfile.name }}</h2>
+        <div class="tool-group">
+          <button type="button" class="tool-btn tool-btn--sm" :disabled="busy" @click="editReceivedConfigurationProfile">
+            <Settings2 aria-hidden="true" /> Customize this plan
+          </button>
+          <button type="button" class="tool-btn tool-btn--quiet tool-btn--sm" @click="receivedConfigurationProfile = null">Dismiss</button>
+        </div>
       </div>
-
-      <div class="shared-configuration-summary">
+      <p class="tool-muted">
+        This setup guide is a checklist, not a backup. It won’t change your Nuvio account.
+      </p>
+      <div class="setup-summary">
         <div>
-          <strong>Add-on order</strong>
+          <h3>Add-on order</h3>
           <ol v-if="receivedAddonLabels.length">
-            <li v-for="label in receivedAddonLabels" :key="label">{{ label }}</li>
+            <li v-for="(label, index) in receivedAddonLabels" :key="label">
+              {{ label }}{{ receivedConfigurationProfile.addons[index].enabled ? '' : ' (disabled)' }}
+            </li>
           </ol>
           <span v-else>No add-ons selected</span>
         </div>
         <div>
-          <strong>Preferences</strong>
-          <span>{{ receivedConfigurationProfile.quality.maxResolution }} maximum</span>
-          <span>{{ receivedConfigurationProfile.languages.primarySubtitle }} subtitles</span>
-          <span>{{ targetDeviceLabel(receivedConfigurationProfile.player.engine) }} player</span>
+          <h3>Preferences</h3>
+          <p>Device: {{ optionLabel(TARGET_OPTIONS, receivedConfigurationProfile.targetDevice) }}</p>
+          <p>Up to {{ receivedConfigurationProfile.quality.maxResolution }}</p>
+          <p>Subtitles: {{ optionLabel(LANGUAGE_OPTIONS, receivedConfigurationProfile.languages.primarySubtitle) }}</p>
+          <p>Player: {{ optionLabel(PLAYER_ENGINE_OPTIONS, receivedConfigurationProfile.player.engine) }}</p>
         </div>
         <div v-if="receivedCredentialLabels.length">
-          <strong>Enter on your device</strong>
-          <ul>
-            <li v-for="label in receivedCredentialLabels" :key="label">Your own {{ label }}</li>
-          </ul>
+          <h3>Connect on your device</h3>
+          <p v-for="label in receivedCredentialLabels" :key="label">{{ label }}</p>
         </div>
-      </div>
-
-      <div class="shared-configuration-actions">
-        <button class="secondary-button" type="button" @click="editReceivedConfigurationProfile">
-          Customize this plan
-        </button>
-        <button class="text-button" type="button" @click="receivedConfigurationProfile = null">
-          Dismiss
-        </button>
       </div>
     </section>
 
-    <div class="transfer-workspace">
-      <div class="account-rail">
-        <section class="connection-card" aria-labelledby="nuvio-connection-heading">
-          <div class="section-heading">
-            <div>
-              <span class="eyebrow">Step 1</span>
-              <h3 id="nuvio-connection-heading">Connect your account</h3>
-            </div>
-            <span v-if="isConnected" class="connection-badge">Connected</span>
-          </div>
+    <ProfileMode label="Profile transfer mode" :options="modes" :selected="mode" :disabled="busy" @change="setMode" />
 
-          <p class="section-description">Sign in to load your profiles. Credentials are never stored in the export.</p>
+    <div class="profile-workspace account-first">
+      <div class="tool-stack">
+        <section class="tool-panel tool-stack" aria-label="Nuvio account">
+          <h2 class="tool-group"><UserRound :size="18" aria-hidden="true" /> Nuvio account</h2>
 
-          <form v-if="!isConnected" class="auth-form" @submit.prevent="signIn">
-            <label>
+          <form v-if="!isConnected" class="tool-stack" :aria-busy="authBusy" @submit.prevent="signIn">
+            <p class="tool-hint">{{ mode === 'export' ? 'Sign in to choose a profile to back up.' : 'You can inspect a file before signing in.' }}</p>
+            <label class="profile-field">
               <span>Email</span>
               <input
-                v-model="authForm.email"
-                type="email"
-                autocomplete="email"
-                placeholder="you@example.com"
-                :disabled="authBusy"
+                v-model="authForm.email" class="tool-input" type="email" name="email"
+                autocomplete="username" placeholder="you@example.com" :disabled="authBusy" required
               >
             </label>
-            <label>
+            <label class="profile-field">
               <span>Password</span>
               <input
-                v-model="authForm.password"
-                type="password"
-                autocomplete="current-password"
-                placeholder="Nuvio password"
-                :disabled="authBusy"
+                v-model="authForm.password" class="tool-input" type="password"
+                autocomplete="current-password" placeholder="Nuvio password" :disabled="authBusy" required
               >
             </label>
-            <button class="primary-button auth-button" type="submit" :disabled="authBusy">
-              <span v-if="authBusy" class="spinner" aria-hidden="true"></span>
-              {{ authBusy ? 'Signing in…' : 'Sign in securely' }}
+            <ProfileNote v-if="authError" tone="error">{{ authError }}</ProfileNote>
+            <button type="submit" class="tool-btn tool-btn--primary" :disabled="authBusy">
+              <LogIn aria-hidden="true" /> {{ authBusy ? 'Signing in…' : 'Sign in to Nuvio' }}
             </button>
           </form>
-
-          <div v-else class="connected-row">
-            <div class="signed-in-copy">
-              <strong>Ready to transfer</strong>
-              <span>Choose a profile in the workspace.</span>
+          <template v-else>
+            <div role="status">
+              <span class="tool-group connected"><CheckCircle2 :size="16" aria-hidden="true" /> Signed in</span>
+              <p class="tool-hint">{{ authForm.email.trim() }}</p>
             </div>
-            <button class="secondary-button" type="button" :disabled="exportBusy || importBusy" @click="disconnect">
-              Disconnect
+            <button type="button" class="tool-btn" :disabled="busy" @click="disconnect">
+              <LogOut aria-hidden="true" /> Disconnect
             </button>
-          </div>
-
-          <p v-if="authError" class="error-panel" role="alert">{{ authError }}</p>
+          </template>
         </section>
 
-        <div class="privacy-note">
+        <div class="privacy">
+          <LockKeyhole :size="16" aria-hidden="true" />
           <div>
-            <strong>What stays out of the file</strong>
-            <span>Passwords, sessions, and profile PINs are excluded. Exports can still contain third-party keys, so store the file like a password.</span>
+            <strong>Keep backups private</strong>
+            <p class="tool-hint">
+              Exports omit passwords, sessions and PINs, but can include third-party keys. Store the file like a password.
+            </p>
           </div>
         </div>
       </div>
 
-      <section class="transfer-card" aria-labelledby="transfer-heading">
-        <div class="transfer-card-header">
-          <div class="section-heading transfer-title-row">
-            <div>
-              <span class="eyebrow">Step 2</span>
-              <h3 id="transfer-heading">Export or import a profile</h3>
-            </div>
+      <section class="tool-panel tool-stack transfer-panel" :aria-label="mode === 'export' ? 'Export a profile' : 'Import a profile'">
+        <template v-if="importReviewOpen && importBackup">
+          <h2 ref="reviewHeading" tabindex="-1">Review {{ restoreStrategy === 'merge' ? 'clean merge' : 'complete rewrite' }}</h2>
+          <dl class="profile-facts">
+            <div><dt>Backup from</dt><dd>{{ importBackup.source.profileName }}</dd></div>
+            <div><dt>Import into</dt><dd>{{ importProfileLabel }}</dd></div>
+            <div><dt>Categories selected</dt><dd>{{ selection.size }} of {{ categories.length }}</dd></div>
+          </dl>
+
+          <ProfileNote v-if="replaceImportLabels.length" tone="warning" title="Selected data will be replaced">
+            {{ replaceImportLabels.join(', ') }}. Back up the destination first if you need to keep its current data.
+          </ProfileNote>
+          <div v-if="combineImportLabels.length">
+            <h3>{{ restoreStrategy === 'merge' ? 'Merge and keep other data' : 'Add or update' }}</h3>
+            <p class="tool-muted">{{ combineImportLabels.join(', ') }}</p>
           </div>
-
-          <div class="mode-switch" role="tablist" aria-label="Profile transfer mode">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="mode === 'export'"
-              :class="{ active: mode === 'export' }"
-              :disabled="exportBusy || importBusy"
-              @click="setMode('export')"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" /></svg>
-              <span><strong>Export</strong><small>Create a backup file</small></span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="mode === 'import'"
-              :class="{ active: mode === 'import' }"
-              :disabled="exportBusy || importBusy"
-              @click="setMode('import')"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0 4 4m-4-4L8 7M5 21h14" /></svg>
-              <span><strong>Import</strong><small>Restore from a file</small></span>
-            </button>
+          <div v-if="updateImportLabels.length">
+            <h3>Update profile details</h3>
+            <p class="tool-muted">{{ updateImportLabels.join(', ') }}</p>
           </div>
-        </div>
+          <ProfileNote v-if="emptyReplaceDefinitions.length" tone="warning" title="This backup contains empty lists">
+            {{ emptyReplaceDefinitions.map(item => item.label).join(', ') }} will be cleared on {{ importProfileLabel }}.
+          </ProfileNote>
+          <ProfileNote v-if="progressMayAffectHistory" tone="warning">
+            Nearly finished titles may be marked watched even though you skipped watch history.
+          </ProfileNote>
+          <p class="tool-hint">Only the selected categories will be imported. If a category fails, successful changes will remain.</p>
 
-      <div v-if="mode === 'export'" class="mode-panel" role="tabpanel">
-        <div class="profile-choice-box">
-          <label>
-            <span>Profile to export</span>
-            <select v-model.number="exportProfileId" :disabled="!isConnected || exportBusy">
-              <option
-                v-for="profile in profiles"
-                :key="profile.profile_index"
-                :value="Number(profile.profile_index)"
-              >
-                {{ profileOptionLabel(profile) }}
-              </option>
-            </select>
-          </label>
-          <p v-if="!isConnected">Sign in first, then choose a profile.</p>
-          <p v-else>The exported file is downloaded to this device. Nothing in Nuvio is changed.</p>
-        </div>
-
-        <div class="choice-summary">
-          <div>
-            <h4>{{ exportSelection.size === CATEGORY_DEFINITIONS.length ? 'Everything is included' : `${exportSelection.size} types of data included` }}</h4>
-            <p>App settings for desktop, mobile, TV, and your home layout are found automatically.</p>
-          </div>
-          <button class="choice-toggle" type="button" :aria-expanded="showExportChoices" @click="showExportChoices = !showExportChoices">
-            {{ showExportChoices ? 'Hide choices' : 'Choose what to include' }}
-          </button>
-        </div>
-
-        <div v-if="showExportChoices" class="choice-details">
-          <div class="selection-actions">
-            <button type="button" @click="selectAllExport">Include everything</button>
-            <button type="button" @click="clearExportSelection">Clear all</button>
-          </div>
-          <div class="category-grid">
-            <label
-              v-for="definition in CATEGORY_DEFINITIONS"
-              :key="definition.key"
-              class="category-option"
-              :class="{ selected: exportSelection.has(definition.key) }"
-            >
-              <input
-                type="checkbox"
-                :checked="exportSelection.has(definition.key)"
-                :disabled="exportBusy"
-                @change="toggleExportCategory(definition.key)"
-              >
-              <span class="checkmark" aria-hidden="true">✓</span>
-              <span class="category-copy">
-                <strong>{{ definition.label }}</strong>
-                <small>{{ definition.description }}</small>
-              </span>
-            </label>
-          </div>
-        </div>
-
-        <div
-          v-if="(exportSelection.has('addons') && exportProfile?.uses_primary_addons) || (exportSelection.has('plugins') && exportProfile?.uses_primary_plugins)"
-          class="warning-panel"
-        >
-          <strong>Some items come from Main profile</strong>
-          <span>
-            This profile uses
-            <template v-if="exportSelection.has('addons') && exportProfile?.uses_primary_addons">add-ons</template><template v-if="exportSelection.has('addons') && exportProfile?.uses_primary_addons && exportSelection.has('plugins') && exportProfile?.uses_primary_plugins"> and </template><template v-if="exportSelection.has('plugins') && exportProfile?.uses_primary_plugins">plugins</template>
-            from Main profile. Export the Main profile if you also want a copy of those shared items.
-          </span>
-        </div>
-
-        <p v-if="exportError" class="error-panel" role="alert">{{ exportError }}</p>
-        <div v-if="exportWarnings.length" class="warning-panel export-warning" role="status">
-          <strong>Export notes</strong>
-          <span v-for="warning in exportWarnings" :key="warning">{{ warning }}</span>
-        </div>
-        <div v-if="exportBusy" class="progress-panel" aria-live="polite">
-          <progress :value="exportProgress.current" :max="exportProgress.total"></progress>
-          <span>{{ exportStatus }}</span>
-        </div>
-        <p v-else-if="exportStatus" class="status-panel" aria-live="polite">{{ exportStatus }}</p>
-
-        <div v-if="lastCreatedBackup" class="recent-backup-box safe-share-box">
-          <div>
-            <strong>Share the setup, not this private backup</strong>
-            <span>Start a public-safe draft from recognized add-on names and order. URLs, settings blobs, account data, and credentials stay out.</span>
-          </div>
-          <button class="secondary-button" type="button" :disabled="exportBusy" @click="createSafeShareDraft">
-            Create safe share profile
-          </button>
-        </div>
-
-        <div class="panel-footer">
-          <span>{{ exportSelection.size === CATEGORY_DEFINITIONS.length ? 'Everything selected' : `${exportSelection.size} of ${CATEGORY_DEFINITIONS.length} selected` }}</span>
-          <button
-            class="primary-button"
-            type="button"
-            :disabled="!isConnected || exportBusy || !exportSelection.size"
-            @click="runExport"
-          >
-            <span v-if="exportBusy" class="spinner" aria-hidden="true"></span>
-            {{ exportBusy ? 'Exporting profile…' : 'Download export' }}
-          </button>
-        </div>
-      </div>
-
-      <div v-else class="mode-panel" role="tabpanel">
-        <div class="panel-intro">
-          <div>
-            <h4>Choose your exported file</h4>
-            <p>The file is opened on this device. Everything found in it is selected by default, and you can choose what to skip.</p>
-          </div>
-        </div>
-
-        <div v-if="lastCreatedBackup" class="recent-backup-box">
-          <div>
-            <strong>Export just created for {{ lastCreatedBackup.source.profileName }}</strong>
-            <span>You can import it now without finding the downloaded file.</span>
-          </div>
-          <button class="secondary-button" type="button" :disabled="importBusy" @click="useLastCreatedBackup">
-            Use this export
-          </button>
-        </div>
-
-        <div v-if="lastCreatedBackup" class="or-divider"><span>or choose a saved file</span></div>
-
-        <input
-          ref="fileInput"
-          class="visually-hidden"
-          type="file"
-          accept=".json,application/json"
-          @change="handleFileInput"
-        >
-        <button
-          class="file-dropzone"
-          type="button"
-          :disabled="importBusy"
-          @click="fileInput?.click()"
-          @dragover.prevent
-          @drop.prevent="handleDrop"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0 4 4m-4-4L8 8M4 15v5h16v-5" /></svg>
-          <strong>{{ importFileName || 'Choose or drop a Nuvio profile file' }}</strong>
-          <span>{{ importFileName ? 'Choose a different file' : 'Nuvio profile file · maximum 50 MB' }}</span>
-        </button>
-
-        <p v-if="importError" class="error-panel" role="alert">{{ importError }}</p>
-
-        <template v-if="importBackup">
-          <div class="backup-summary">
-            <div>
-              <span>Export from</span>
-              <strong>{{ importBackup.source.profileName }}</strong>
-            </div>
-            <div>
-              <span>Created</span>
-              <strong>{{ importBackup.exportedAt ? new Date(importBackup.exportedAt).toLocaleString() : 'Unknown date' }}</strong>
-            </div>
-          </div>
-
-          <div v-if="importBackup.warnings?.length" class="warning-panel">
-            <strong>Notes from this export</strong>
-            <span v-for="warning in importBackup.warnings" :key="warning">{{ warning }}</span>
-          </div>
-
-          <fieldset class="restore-strategy" :disabled="importBusy">
-            <legend>How should this import be applied?</legend>
-            <div class="strategy-options">
-              <label class="strategy-option" :class="{ selected: restoreStrategy === 'merge' }">
-                <input
-                  type="radio"
-                  name="restore-strategy"
-                  value="merge"
-                  :checked="restoreStrategy === 'merge'"
-                  @change="setRestoreStrategy('merge')"
-                >
-                <span class="strategy-copy">
-                  <span class="strategy-title">
-                    <strong>Clean merge</strong>
-                    <em>Recommended</em>
-                  </span>
-                  <small>Add or update only staged data from the file. Everything else stays in place, and empty staged sections do nothing.</small>
-                </span>
-              </label>
-              <label class="strategy-option" :class="{ selected: restoreStrategy === 'replace' }">
-                <input
-                  type="radio"
-                  name="restore-strategy"
-                  value="replace"
-                  :checked="restoreStrategy === 'replace'"
-                  @change="setRestoreStrategy('replace')"
-                >
-                <span class="strategy-copy">
-                  <span class="strategy-title">
-                    <strong>Complete rewrite</strong>
-                    <em class="destructive-label">Destructive</em>
-                  </span>
-                  <small>Replace staged add-ons, plugins, library, collections, and settings blocks. Empty staged lists clear what is there.</small>
-                </span>
-              </label>
-            </div>
-            <p>Continue Watching and Watch history always add or update records; profile details update only the fields stored in the file.</p>
-          </fieldset>
-
-          <div class="choice-summary import-selection-heading">
-            <div>
-              <h4>{{ importSelection.size === includedImportDefinitions.length ? 'Everything in this file will be imported' : `${importSelection.size} types of data will be imported` }}</h4>
-              <p>Nothing is imported until you review the final summary and press Import.</p>
-            </div>
-            <button class="choice-toggle" type="button" :aria-expanded="showImportChoices" @click="showImportChoices = !showImportChoices">
-              {{ showImportChoices ? 'Hide choices' : 'Choose what to skip' }}
-            </button>
-          </div>
-
-          <div v-if="showImportChoices" class="choice-details">
-            <div class="selection-actions">
-              <button type="button" @click="selectAllImport">Import everything</button>
-              <button type="button" @click="clearImportSelection">Clear all</button>
-            </div>
-            <div class="category-grid import-grid">
-              <label
-                v-for="definition in includedImportDefinitions"
-                :key="definition.key"
-                class="category-option import-option"
-                :class="{ selected: importSelection.has(definition.key) }"
-              >
-                <input
-                  type="checkbox"
-                  :checked="importSelection.has(definition.key)"
-                  :disabled="importBusy"
-                  @change="toggleImportCategory(definition.key)"
-                >
-                <span class="checkmark" aria-hidden="true">✓</span>
-                <span class="category-copy">
-                  <span class="category-title-line">
-                    <strong>{{ definition.label }}</strong>
-                    <em :class="restoreStrategy === 'merge' && (definition.behavior === 'replace' || definition.behavior === 'blob') ? 'behavior-merge' : `behavior-${definition.behavior}`">{{ behaviorLabel(definition.behavior) }}</em>
-                  </span>
-                  <small>{{ categoryCount(definition.key, importBackup.data[definition.key]) }}</small>
-                </span>
-              </label>
-            </div>
-          </div>
-
-          <div v-if="progressMayAffectHistory" class="warning-panel">
-            <strong>Continue Watching may also update history</strong>
-            <span>Nearly finished items may be marked as watched by Nuvio, even when Watch history is skipped.</span>
-          </div>
-
-          <div class="destination-box">
-            <label>
-              <span>Import into</span>
-              <select v-model="importProfileId" :disabled="!isConnected || importBusy" @change="resetImportReview">
-                <option value="" disabled>Choose a profile…</option>
-                <option
-                  v-for="profile in profiles"
-                  :key="profile.profile_index"
-                  :value="Number(profile.profile_index)"
-                >
-                  {{ profileOptionLabel(profile) }}
-                </option>
-              </select>
-            </label>
-            <p v-if="!isConnected">Sign in before choosing where to import the file.</p>
-            <p v-else>No profile is selected automatically, so Main profile cannot be overwritten by accident.</p>
-          </div>
-
-          <div v-if="importResults.length" class="result-list" aria-live="polite">
-            <div
-              v-for="result in importResults"
-              :key="result.key"
-              :class="['result-row', result.status]"
-            >
-              <span class="result-icon" aria-hidden="true">{{ result.status === 'success' ? '✓' : '!' }}</span>
-              <span><strong>{{ result.label }}</strong><small>{{ result.detail }}</small></span>
-            </div>
-          </div>
-
-          <div v-if="importBusy" class="progress-panel" aria-live="polite">
-            <progress :value="importProgress.current" :max="importProgress.total"></progress>
+          <div v-if="importBusy" class="progress" role="status">
+            <progress aria-label="Import progress" :value="importProgress.current" :max="importProgress.total"></progress>
             <span>{{ importStatus }}</span>
           </div>
-          <p v-else-if="importStatus" class="status-panel" aria-live="polite">{{ importStatus }}</p>
-
-          <div v-if="!importReviewOpen" class="panel-footer">
-            <span>{{ importSelection.size === includedImportDefinitions.length ? 'Everything selected' : `${importSelection.size} of ${includedImportDefinitions.length} selected` }}</span>
+          <ProfileNote v-if="importError" tone="error">{{ importError }}</ProfileNote>
+          <div class="profile-toolbar profile-rule">
+            <button type="button" class="tool-btn" :disabled="importBusy" @click="goBack">Go back</button>
             <button
-              :class="['primary-button', { 'danger-button': restoreStrategy === 'replace' }]"
-              type="button"
-              :disabled="!isConnected || importBusy || !importSelection.size || !importProfile"
-              @click="openImportReview"
+              type="button" class="tool-btn" :class="restoreStrategy === 'replace' ? 'tool-btn--danger' : 'tool-btn--primary'"
+              :disabled="importBusy || !isConnected || !importProfile" @click="runImport"
             >
-              {{ restoreStrategy === 'merge' ? 'Review clean merge' : 'Review complete rewrite' }}
+              <Upload aria-hidden="true" /> {{ importBusy ? 'Importing…' : `Import to ${importProfileLabel}` }}
             </button>
           </div>
+        </template>
 
-          <div class="restore-review" v-else aria-live="polite">
-            <span class="eyebrow">Final check</span>
-            <h4>{{ restoreStrategy === 'merge' ? 'Clean-merge' : 'Rewrite' }} this profile data on {{ importProfileLabel }}?</h4>
-            <p class="restore-route"><strong>{{ importBackup.source.profileName }}</strong> <span aria-hidden="true">→</span> <strong>{{ importProfileLabel }}</strong></p>
-
-            <div class="review-effects">
-              <div v-if="replaceImportLabels.length" class="review-effect">
-                <strong>Will completely replace staged data</strong>
-                <span>{{ replaceImportLabels.join(', ') }}</span>
-              </div>
-              <div v-if="combineImportLabels.length" class="review-effect">
-                <strong>{{ restoreStrategy === 'merge' ? 'Will merge and keep other data' : 'Will add and update' }}</strong>
-                <span>{{ combineImportLabels.join(', ') }}</span>
-              </div>
-              <div v-if="updateImportLabels.length" class="review-effect">
-                <strong>Will update profile details</strong>
-                <span>{{ updateImportLabels.join(', ') }}</span>
-              </div>
+        <template v-else>
+          <template v-if="mode === 'export'">
+            <h2>Back up a profile</h2>
+            <label class="profile-field">
+              <span>Profile to export</span>
+              <select
+                v-model.number="exportProfileId" class="tool-input" :disabled="!isConnected || busy"
+                @change="clearExportResult"
+              >
+                <option v-if="!isConnected" :value="exportProfileId">Sign in to load profiles</option>
+                <template v-else>
+                  <option
+                    v-for="item in profiles" :key="item.profile_index" :value="Number(item.profile_index)"
+                  >{{ profileOptionLabel(item) }}</option>
+                </template>
+              </select>
+            </label>
+            <ProfileNote v-if="inherited" tone="warning" title="Shared items aren’t included">
+              This profile uses {{ inherited }} from Main profile. Back up Main profile separately to include them.
+            </ProfileNote>
+          </template>
+          <template v-else>
+            <h2>Restore a backup</h2>
+            <div v-if="importResults.length" class="tool-stack">
+              <div ref="resultHeading" tabindex="-1" role="status" :class="{ 'profile-error': hasFailures }"><strong>{{ importStatus }}</strong></div>
+              <ul class="results">
+                <li v-for="result in importResults" :key="result.key" :class="result.status">
+                  <component :is="result.status === 'success' ? CheckCircle2 : CircleAlert" :size="16" aria-hidden="true" />
+                  <div>
+                    <strong>{{ result.label }}{{ result.status === 'error' ? ': not imported' : '' }}</strong>
+                    <p class="tool-hint">{{ result.detail }}</p>
+                  </div>
+                </li>
+              </ul>
             </div>
 
-            <div v-if="emptyReplaceDefinitions.length" class="warning-panel review-warning">
-              <strong>This file has empty sections</strong>
-              <span>{{ emptyReplaceDefinitions.map(definition => definition.label).join(', ') }} will be cleared on {{ importProfileLabel }} because the file contains none.</span>
+            <div v-if="lastCreatedBackup" class="profile-toolbar">
+              <p>Recent export: <strong>{{ lastCreatedBackup.source.profileName }}</strong></p>
+              <button type="button" class="tool-btn tool-btn--sm" :disabled="busy" @click="useLastCreatedBackup">Use this export</button>
             </div>
+            <input ref="fileInput" type="file" accept=".json,application/json" hidden aria-label="Nuvio backup file" :disabled="busy" @change="handleFileInput">
+            <button
+              type="button" class="dropzone" :disabled="busy" @click="fileInput?.click()"
+              @dragover.prevent @drop.prevent="handleDrop"
+            >
+              <FileJson :size="24" aria-hidden="true" />
+              <span>{{ readingFile ? 'Reading file…' : importFileName || 'Choose or drop a backup' }}</span>
+              <span class="tool-hint">{{ importFileName ? 'Choose a different file' : 'Nuvio profile JSON · Up to 50 MB' }}</span>
+            </button>
+            <p class="tool-hint">Only open backups you trust. The file is read on this device. Nothing is imported until you confirm.</p>
+            <ProfileNote v-if="importError" tone="error">{{ importError }}</ProfileNote>
 
-            <div class="review-actions">
-              <button class="secondary-button" type="button" :disabled="importBusy" @click="resetImportReview">Go back</button>
-              <button :class="['primary-button', { 'danger-button': restoreStrategy === 'replace' }]" type="button" :disabled="importBusy" @click="runImport">
-                <span v-if="importBusy" class="spinner" aria-hidden="true"></span>
-                {{ importBusy ? 'Importing…' : `Import to ${importProfileLabel}` }}
+            <template v-if="importBackup">
+              <dl class="profile-facts">
+                <div><dt>Backup from</dt><dd>{{ importBackup.source.profileName }}</dd></div>
+                <div><dt>Created</dt><dd>{{ importBackup.exportedAt ? new Date(importBackup.exportedAt).toLocaleString() : 'Unknown date' }}</dd></div>
+              </dl>
+              <ProfileNote v-if="importBackup.warnings?.length" tone="warning" title="Backup notes">
+                <p v-for="(warning, index) in importBackup.warnings" :key="index">{{ warning }}</p>
+              </ProfileNote>
+
+              <label class="profile-field">
+                <span>Import into</span>
+                <select v-model="importProfileId" class="tool-input" :disabled="!isConnected || busy" @change="clearImportResult">
+                  <option value="" disabled>{{ isConnected ? 'Choose a profile…' : 'Sign in to load profiles' }}</option>
+                  <option
+                    v-for="item in profiles" :key="item.profile_index" :value="Number(item.profile_index)"
+                  >{{ profileOptionLabel(item) }}</option>
+                </select>
+              </label>
+              <fieldset :disabled="busy">
+                <legend>How should Nuvio apply the backup?</legend>
+                <label class="profile-check">
+                  <input type="radio" name="restore-strategy" value="merge" :checked="restoreStrategy === 'merge'" @change="setRestoreStrategy('merge')">
+                  <span>
+                    <strong>Clean merge</strong> <span class="strategy-label">Recommended</span>
+                    <span class="tool-hint">Add or update selected data and keep the rest. Empty lists make no changes.</span>
+                  </span>
+                </label>
+                <label class="profile-check">
+                  <input type="radio" name="restore-strategy" value="replace" :checked="restoreStrategy === 'replace'" @change="setRestoreStrategy('replace')">
+                  <span>
+                    <strong>Complete rewrite</strong> <span class="strategy-label destructive">Destructive</span>
+                    <span class="tool-hint">Replace selected add-ons, plugins, library, collections and settings blocks. Empty lists clear existing items.</span>
+                  </span>
+                </label>
+                <p class="tool-hint fixed-behavior">Progress and watch history always merge. Profile details update only the fields in the backup.</p>
+              </fieldset>
+            </template>
+          </template>
+
+          <div v-if="mode === 'export' || importBackup" class="tool-stack profile-rule">
+            <button
+              type="button" class="choice-toggle" :aria-expanded="showChoices"
+              :disabled="busy" @click="showChoices = !showChoices"
+            >
+              <strong>Data to {{ mode }}</strong>
+              <span class="tool-hint">{{ selection.size }} of {{ categories.length }} selected</span>
+              <ChevronDown :size="17" aria-hidden="true" />
+            </button>
+            <p v-if="!showChoices && mode === 'export'" class="tool-hint">
+              Open this list to choose categories. Nuvio detects settings for desktop, phone and TV automatically.
+            </p>
+
+            <fieldset v-if="showChoices" :disabled="busy" aria-label="Transfer categories">
+              <div class="tool-group">
+                <button type="button" class="tool-btn tool-btn--sm" :disabled="selection.size === categories.length" @click="setSelection(new Set(categories.map(item => item.key)))">Select all</button>
+                <button type="button" class="tool-btn tool-btn--sm" :disabled="!selection.size" @click="setSelection(new Set())">Clear all</button>
+              </div>
+              <div class="category-grid">
+                <label v-for="item in categories" :key="item.key" class="profile-check">
+                  <input type="checkbox" :checked="selection.has(item.key)" @change="toggleCategory(item.key)">
+                  <span>
+                    <strong>{{ item.label }}</strong>
+                    <span v-if="mode === 'import' && importBackup" class="tool-hint">
+                      {{ categoryCount(item.key, importBackup.data[item.key]) }} · {{ behaviorLabel(item.behavior) }}
+                    </span>
+                    <span v-else class="tool-hint">{{ item.description }}</span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+            <p v-if="!selection.size" class="tool-hint" role="status">Choose at least one category to continue.</p>
+          </div>
+
+          <template v-if="mode === 'export'">
+            <ProfileNote v-if="exportError" tone="error">{{ exportError }}</ProfileNote>
+            <ProfileNote v-if="exportWarnings.length" tone="warning" title="Export notes">
+              <p v-for="warning in exportWarnings" :key="warning">{{ warning }}</p>
+            </ProfileNote>
+            <div v-if="exportBusy" class="progress" role="status">
+              <progress aria-label="Export progress" :value="exportProgress.current" :max="exportProgress.total"></progress>
+              <span>{{ exportStatus }}</span>
+            </div>
+            <ProfileNote v-else-if="exportStatus" tone="success">{{ exportStatus }}</ProfileNote>
+
+            <div class="profile-toolbar profile-rule">
+              <span class="tool-hint">Downloads a JSON file without changing Nuvio.</span>
+              <button
+                type="button" class="tool-btn tool-btn--primary"
+                :disabled="!isConnected || busy || !exportProfile || !selection.size" @click="runExport"
+              ><Download aria-hidden="true" /> {{ exportBusy ? 'Exporting…' : 'Download export' }}</button>
+            </div>
+            <div v-if="lastCreatedBackup" class="tool-stack profile-rule">
+              <h3>Share a setup, not a backup</h3>
+              <p class="tool-hint">
+                Create a draft from recognized add-ons and their order in the latest export for {{ lastCreatedBackup.source.profileName }}.
+                URLs, account data, private settings and credentials stay out.
+              </p>
+              <button type="button" class="tool-btn" :disabled="busy" @click="createSafeShareDraft">
+                Create safe share profile <ArrowRight aria-hidden="true" />
               </button>
             </div>
-          </div>
+          </template>
+          <template v-else-if="importBackup">
+            <ProfileNote v-if="progressMayAffectHistory" tone="warning" title="Continue watching can also update history">
+              Nuvio may mark nearly finished titles as watched even if you skip watch history.
+            </ProfileNote>
+            <div class="profile-toolbar profile-rule">
+              <span class="tool-hint">{{ importProfile ? 'Review before making changes.' : 'Choose a destination profile to continue.' }}</span>
+              <button
+                ref="reviewButton" type="button" class="tool-btn"
+                :class="restoreStrategy === 'replace' ? 'tool-btn--danger' : 'tool-btn--primary'"
+                :disabled="!isConnected || busy || !selection.size || !importProfile" @click="openImportReview"
+              >
+                {{ restoreStrategy === 'merge' ? 'Review clean merge' : 'Review complete rewrite' }} <ArrowRight aria-hidden="true" />
+              </button>
+            </div>
+          </template>
         </template>
-      </div>
       </section>
     </div>
   </div>
 </template>
 
 <style scoped>
-.profile-transfer {
-  overflow: hidden;
-  container-type: inline-size;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 12px;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-1);
-}
-
-.shared-configuration-card {
-  display: grid;
-  gap: 18px;
-  padding: 22px 26px;
-  border-bottom: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 32%, var(--vp-c-divider));
-  background: color-mix(in srgb, var(--vp-c-brand-soft) 52%, var(--vp-c-bg));
-}
-
-.shared-configuration-copy h3 {
-  margin: 4px 0 6px !important;
-  border: 0 !important;
-  font-size: 20px;
-}
-
-.shared-configuration-copy p {
-  max-width: 780px;
-  margin: 0 !important;
-  color: var(--vp-c-text-2);
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.shared-configuration-summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.shared-configuration-summary > div {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 10px;
-  background: var(--vp-c-bg);
-  font-size: 12px;
-}
-
-.shared-configuration-summary strong {
-  font-size: 12px;
-}
-
-.shared-configuration-summary span,
-.shared-configuration-summary li {
-  color: var(--vp-c-text-2);
-  line-height: 1.45;
-}
-
-.shared-configuration-summary ol,
-.shared-configuration-summary ul {
-  margin: 0;
-  padding-left: 18px;
-}
-
-.shared-configuration-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.text-button {
-  min-height: 42px;
-  padding: 8px 10px;
-  border: 0;
-  background: transparent;
-  color: var(--vp-c-text-2);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.text-button:hover {
-  color: var(--vp-c-text-1);
-}
-
-.text-button:focus-visible {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-
-.transfer-workspace {
-  display: flex;
-  flex-direction: column;
-  background: var(--vp-c-bg);
-}
-
-.account-rail {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-  padding: 26px;
-  border-bottom: 1px solid var(--vp-c-divider);
-}
-
-.privacy-note,
-.connection-card,
-.transfer-card {
-  min-width: 0;
-}
-
-.privacy-note {
-  max-width: 620px;
-  padding-top: 16px;
-  border-top: 1px solid var(--vp-c-divider);
-}
-
-.privacy-note div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.privacy-note strong {
-  font-size: 12px;
-}
-
-.privacy-note span {
-  color: var(--vp-c-text-2);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.connection-card {
-  max-width: 620px;
-}
-
-.transfer-card {
-  background: var(--vp-c-bg);
-}
-
-.transfer-card-header {
-  padding: 24px 26px 18px;
-  border-bottom: 1px solid var(--vp-c-divider);
-}
-
-.section-description {
-  margin: 14px 0 0 !important;
-  color: var(--vp-c-text-2);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.section-heading,
-.panel-intro,
-.choice-summary,
-.panel-footer,
-.connected-row,
-.category-title-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.section-heading h3,
-.panel-intro h4 {
-  margin: 0 !important;
-  border: 0 !important;
-}
-
-.section-heading h3 {
-  font-size: 18px;
-  line-height: 1.25;
-}
-
-.panel-intro h4 {
-  font-size: 15px;
-}
-
-.eyebrow {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--vp-c-text-3);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.connection-badge {
-  padding: 5px 9px;
-  border: 1px solid color-mix(in srgb, var(--vp-c-green-1) 40%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--vp-c-green-soft) 70%, transparent);
-  color: var(--vp-c-green-1);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.auth-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 11px;
-  margin-top: 18px;
-}
-
-.auth-form label,
-.profile-choice-box label,
-.destination-box label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.auth-form label > span,
-.profile-choice-box label > span,
-.destination-box label > span {
-  color: var(--vp-c-text-2);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-input[type='email'],
-input[type='password'],
-input[type='text'],
-select {
-  width: 100%;
-  min-height: 40px;
-  padding: 9px 11px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  outline: none;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-1);
-  font: inherit;
-  font-size: 13px;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-input:focus,
-select:focus,
-button:focus-visible {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 2px;
-}
-
-input[type='email']:focus,
-input[type='password']:focus,
-input[type='text']:focus,
-select:focus {
-  border-color: var(--vp-c-brand-1);
-  box-shadow: 0 0 0 3px var(--vp-c-brand-soft);
-  outline: none;
-}
-
-button {
-  font: inherit;
-}
-
-.primary-button,
-.secondary-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 9px 15px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 750;
-  transition: transform 0.18s, background 0.18s, border-color 0.18s;
-}
-
-.primary-button {
-  border: 1px solid var(--vp-c-brand-1);
-  background: var(--vp-c-brand-1);
-  color: var(--vp-c-white);
-}
-
-.primary-button:hover:not(:disabled) {
-  background: var(--vp-c-brand-2);
-}
-
-.secondary-button {
-  border: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-2);
-}
-
-.secondary-button:hover:not(:disabled) {
-  border-color: var(--vp-c-text-3);
-  color: var(--vp-c-text-1);
-}
-
-button:disabled,
-input:disabled,
-select:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.auth-button {
-  width: 100%;
-  margin-top: 2px;
-  white-space: nowrap;
-}
-
-.connected-row {
-  align-items: stretch;
-  flex-direction: column;
-  margin-top: 16px;
-}
-
-.connected-row .secondary-button {
-  width: 100%;
-}
-
-.signed-in-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.signed-in-copy strong {
-  font-size: 13px;
-}
-
-.signed-in-copy span {
-  color: var(--vp-c-text-2);
-  font-size: 12px;
-}
-
-.mode-switch {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 4px;
-  margin-top: 18px;
-  padding: 4px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 9px;
-  background: var(--vp-c-bg-alt);
-}
-
-.mode-switch button {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 10px;
-  min-height: 52px;
-  padding: 9px 12px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--vp-c-text-2);
-  cursor: pointer;
-  text-align: left;
-}
-
-.mode-switch button.active {
-  border-color: var(--vp-c-divider);
-  background: var(--vp-c-bg);
-  color: var(--vp-c-brand-1);
-}
-
-.mode-switch button > span {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.mode-switch button strong {
-  color: var(--vp-c-text-1);
-  font-size: 12px;
-  line-height: 1.25;
-}
-
-.mode-switch button small {
-  color: var(--vp-c-text-3);
-  font-size: 10px;
-  line-height: 1.25;
-}
-
-.mode-switch svg,
-.file-dropzone svg {
-  width: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.mode-panel {
-  padding: 24px 26px 26px;
-}
-
-.panel-intro {
-  align-items: flex-start;
-}
-
-.panel-intro p {
-  max-width: 620px;
-  margin: 4px 0 0 !important;
-  color: var(--vp-c-text-2);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.profile-choice-box,
-.destination-box,
-.backup-summary,
-.restore-review {
-  margin-top: 0;
-  padding: 16px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 9px;
-  background: var(--vp-c-bg-alt);
-}
-
-.profile-choice-box label,
-.destination-box label {
-  max-width: none;
-}
-
-.profile-choice-box p,
-.destination-box p {
-  margin: 7px 0 0 !important;
-  color: var(--vp-c-text-3);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.choice-summary {
-  align-items: stretch;
-  flex-direction: column;
-  margin-top: 12px;
-  padding: 16px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 9px;
-  background: var(--vp-c-bg-alt);
-}
-
-.choice-summary h4,
-.restore-review h4 {
-  margin: 0 !important;
-  border: 0 !important;
-  font-size: 15px;
-}
-
-.choice-summary p {
-  margin: 4px 0 0 !important;
-  color: var(--vp-c-text-2);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
+.transfer-panel { container: transfer / inline-size; }
+.privacy { display: flex; align-items: flex-start; gap: 10px; padding-inline: 8px; }
+.privacy svg { flex: none; margin-top: 2px; color: var(--color-fd-muted-foreground); }
+.privacy p { margin-top: 4px; }
+.connected, .success svg { color: var(--tool-success); }
+.connected { margin-bottom: 4px; font-weight: 500; }
 .choice-toggle {
-  align-self: flex-start;
+  display: grid;
+  align-items: center;
+  gap: 4px 12px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  text-align: start;
   min-height: 36px;
-  margin-top: 4px;
-  padding: 7px 10px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 7px;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-brand-1);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 750;
-  white-space: nowrap;
 }
-
-.choice-details {
+.choice-toggle:hover, .choice-toggle[aria-expanded="true"] { color: var(--color-fd-primary); }
+.choice-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.category-grid, .setup-summary {
+  display: grid;
   margin-top: 12px;
-  padding: 14px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 9px;
-  background: var(--vp-c-bg-alt);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px 20px;
 }
-
-.selection-actions {
-  display: flex;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.selection-actions button {
-  padding: 4px 7px;
-  border: 0;
-  background: transparent;
-  color: var(--vp-c-brand-1);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.category-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 9px;
-  margin-top: 12px;
-}
-
-.category-option {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  min-height: 70px;
-  padding: 12px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  background: var(--vp-c-bg);
-  cursor: pointer;
-  transition: border-color 0.18s, background 0.18s;
-}
-
-.category-option:hover {
-  border-color: var(--vp-c-text-3);
-}
-
-.category-option.selected {
-  border-color: color-mix(in srgb, var(--vp-c-brand-1) 65%, var(--vp-c-divider));
-  background: color-mix(in srgb, var(--vp-c-brand-soft) 38%, var(--vp-c-bg));
-}
-
-.category-option input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-
-.category-option:focus-within {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 2px;
-}
-
-.checkmark {
-  display: grid;
-  place-items: center;
-  width: 19px;
-  min-width: 19px;
-  height: 19px;
-  margin-top: 1px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 5px;
-  background: var(--vp-c-bg-soft);
-  color: transparent;
-  font-size: 12px;
-  font-weight: 900;
-}
-
-.category-option.selected .checkmark {
-  border-color: var(--vp-c-brand-1);
-  background: var(--vp-c-brand-1);
-  color: var(--vp-c-white);
-}
-
-.category-copy {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  gap: 3px;
-}
-
-.category-copy strong {
-  font-size: 13px;
-  line-height: 1.35;
-}
-
-.category-copy small {
-  color: var(--vp-c-text-3);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.warning-panel,
-.error-panel,
-.status-panel {
-  margin: 14px 0 0 !important;
-  padding: 11px 13px;
-  border-radius: 9px;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.warning-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  border: 1px solid color-mix(in srgb, var(--vp-c-warning-1) 45%, var(--vp-c-divider));
-  background: color-mix(in srgb, var(--vp-c-warning-soft) 70%, var(--vp-c-bg));
-  color: var(--vp-c-text-2);
-}
-
-.warning-panel strong {
-  color: var(--vp-c-warning-1);
-}
-
-.error-panel {
-  border: 1px solid color-mix(in srgb, var(--vp-c-danger-1) 45%, var(--vp-c-divider));
-  background: color-mix(in srgb, var(--vp-c-danger-soft) 72%, var(--vp-c-bg));
-  color: var(--vp-c-danger-1);
-}
-
-.status-panel {
-  border: 1px solid color-mix(in srgb, var(--vp-c-green-1) 40%, var(--vp-c-divider));
-  background: color-mix(in srgb, var(--vp-c-green-soft) 68%, var(--vp-c-bg));
-  color: var(--vp-c-green-1);
-}
-
-.export-warning {
-  margin-top: 8px !important;
-}
-
-.panel-footer {
-  align-items: stretch;
-  flex-direction: column;
-  margin-top: 16px;
-  padding-top: 15px;
-  border-top: 1px solid var(--vp-c-divider);
-}
-
-.panel-footer > span {
-  color: var(--vp-c-text-3);
-  font-size: 12px;
-}
-
-.panel-footer .primary-button {
-  align-self: flex-start;
-}
-
-.progress-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 14px;
-  padding: 12px 13px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 9px;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-2);
-  font-size: 12px;
-}
-
-.progress-panel progress {
-  width: 100%;
-  height: 7px;
-  accent-color: var(--vp-c-brand-1);
-}
-
-.spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-.recent-backup-box {
-  display: flex;
-  align-items: stretch;
-  flex-direction: column;
-  gap: 14px;
-  margin-top: 14px;
-  padding: 13px 14px;
-  border: 1px solid color-mix(in srgb, var(--vp-c-green-1) 38%, var(--vp-c-divider));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--vp-c-green-soft) 48%, var(--vp-c-bg));
-}
-
-.recent-backup-box > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.recent-backup-box strong {
-  font-size: 13px;
-}
-
-.recent-backup-box span {
-  color: var(--vp-c-text-2);
-  font-size: 12px;
-}
-
-.or-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 13px 0 -2px;
-  color: var(--vp-c-text-3);
-  font-size: 11px;
-}
-
-.or-divider::before,
-.or-divider::after {
-  flex: 1;
-  height: 1px;
-  background: var(--vp-c-divider);
-  content: '';
-}
-
-.file-dropzone {
+.setup-summary { margin-top: 0; gap: 16px; }
+.setup-summary h3 { margin-bottom: 6px; }
+.setup-summary ol { list-style: decimal; margin: 0; padding-inline-start: 20px; }
+.dropzone {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 132px;
-  margin-top: 14px;
-  padding: 20px;
-  border: 1px dashed var(--vp-c-divider);
-  border-radius: 9px;
-  background: var(--vp-c-bg-alt);
-  color: var(--vp-c-text-2);
-  cursor: pointer;
-  text-align: center;
-  transition: border-color 0.18s, background 0.18s;
-}
-
-.file-dropzone:hover:not(:disabled) {
-  border-color: var(--vp-c-brand-1);
-  background: var(--vp-c-bg-soft);
-}
-
-.file-dropzone svg {
-  width: 26px;
-  margin-bottom: 7px;
-  color: var(--vp-c-brand-1);
-}
-
-.file-dropzone strong {
-  max-width: 100%;
-  overflow: hidden;
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.file-dropzone span {
-  margin-top: 3px;
-  color: var(--vp-c-text-3);
-  font-size: 12px;
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.backup-summary {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 12px;
-  margin-top: 14px;
-}
-
-.backup-summary div {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.backup-summary span {
-  color: var(--vp-c-text-3);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.backup-summary strong {
-  overflow: hidden;
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.restore-strategy {
-  min-width: 0;
-  margin: 18px 0 0;
-  padding: 0;
-  border: 0;
-}
-
-.restore-strategy legend {
-  padding: 0;
-  color: var(--vp-c-text-1);
-  font-size: 13px;
-  font-weight: 800;
-}
-
-.strategy-options {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 9px;
-  margin-top: 9px;
-}
-
-.strategy-option {
-  position: relative;
-  display: flex;
-  min-width: 0;
-  padding: 13px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  background: var(--vp-c-bg);
-  cursor: pointer;
-  transition: border-color 0.18s, background 0.18s;
-}
-
-.strategy-option:hover {
-  border-color: var(--vp-c-text-3);
-}
-
-.strategy-option.selected {
-  border-color: color-mix(in srgb, var(--vp-c-brand-1) 65%, var(--vp-c-divider));
-  background: color-mix(in srgb, var(--vp-c-brand-soft) 38%, var(--vp-c-bg));
-}
-
-.strategy-option input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-
-.strategy-option:focus-within {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 2px;
-}
-
-.strategy-copy {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  gap: 5px;
-}
-
-.strategy-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.strategy-title strong {
-  font-size: 13px;
-}
-
-.strategy-title em {
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: var(--vp-c-green-soft);
-  color: var(--vp-c-green-1);
-  font-size: 9px;
-  font-style: normal;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.strategy-title .destructive-label {
-  background: var(--vp-c-danger-soft);
-  color: var(--vp-c-danger-1);
-}
-
-.strategy-copy small,
-.restore-strategy > p {
-  color: var(--vp-c-text-3);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.restore-strategy > p {
-  margin: 7px 1px 0 !important;
-}
-
-.restore-strategy:disabled .strategy-option {
-  cursor: not-allowed;
-  opacity: 0.6;
-  transform: none;
-}
-
-.import-selection-heading {
-  margin-top: 18px;
-}
-
-.import-option {
-  min-height: 67px;
-}
-
-.category-title-line {
-  align-items: flex-start;
-}
-
-.category-title-line em {
-  padding: 2px 5px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-style: normal;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.behavior-replace,
-.behavior-blob {
-  background: var(--vp-c-warning-soft);
-  color: var(--vp-c-warning-1);
-}
-
-.behavior-merge {
-  background: var(--vp-c-green-soft);
-  color: var(--vp-c-green-1);
-}
-
-.behavior-update {
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-brand-1);
-}
-
-.restore-review {
-  margin-top: 16px;
-  border-color: var(--vp-c-divider);
-  background: var(--vp-c-bg-alt);
-}
-
-.restore-route {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 0 !important;
-  color: var(--vp-c-text-2);
-  font-size: 13px;
-}
-
-.review-effects {
-  display: grid;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.review-effect {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 11px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  background: var(--vp-c-bg);
-}
-
-.review-effect strong {
-  font-size: 12px;
-}
-
-.review-effect span {
-  color: var(--vp-c-text-2);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.review-warning {
-  margin-top: 10px !important;
-}
-
-.review-actions {
-  display: flex;
-  align-items: stretch;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 15px;
-  padding-top: 14px;
-  border-top: 1px solid var(--vp-c-divider);
-}
-
-.result-list {
-  display: flex;
-  flex-direction: column;
   gap: 6px;
-  margin-top: 14px;
+  padding: 20px;
+  border: 1px dashed color-mix(in srgb, var(--color-fd-muted-foreground) 70%, var(--color-fd-border));
+  border-radius: 10px;
+  font-weight: 500;
 }
-
-.result-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  padding: 9px 11px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  background: var(--vp-c-bg);
-}
-
-.result-row > span:last-child {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.result-row strong {
+.dropzone svg { color: var(--color-fd-primary); }
+.dropzone:enabled:hover { background: var(--color-fd-accent); border-color: var(--color-fd-primary); }
+.dropzone .tool-hint { font-weight: 400; }
+legend { font-size: 15px; font-weight: 600; }
+.strategy-label {
+  display: inline-block;
+  padding-inline-start: 4px;
+  color: var(--tool-success);
   font-size: 12px;
+  font-weight: 500;
 }
-
-.result-row small {
-  color: var(--vp-c-text-3);
-  font-size: 12px;
-  line-height: 1.4;
+.strategy-label.destructive, .error svg, .error strong { color: var(--tool-danger); }
+.fixed-behavior { margin-top: 10px; }
+.progress { display: grid; gap: 8px; }
+progress { width: 100%; }
+.results { list-style: none; margin: 0; padding: 0; }
+.results li { display: flex; gap: 8px; }
+.results li + li { margin-top: 12px; }
+.results svg { flex: none; margin-top: 2px; }
+[tabindex="-1"] { scroll-margin-block-start: 128px; }
+@container profile-tool (min-width: 680px) {
+  .setup-summary { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 }
-
-.result-icon {
-  display: grid;
-  place-items: center;
-  width: 17px;
-  min-width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  color: var(--vp-c-white);
-  font-size: 9px;
-  font-weight: 900;
+@container transfer (min-width: 470px) {
+  .category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-
-.result-row.success .result-icon {
-  background: var(--vp-c-green-1);
-}
-
-.result-row.error .result-icon {
-  background: var(--vp-c-danger-1);
-}
-
-.danger-button {
-  background: var(--vp-c-brand-1);
-}
-
-.destination-box {
-  margin-top: 16px;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-@container (min-width: 860px) {
-  .transfer-workspace {
-    display: grid;
-    grid-template-columns: minmax(300px, 0.85fr) minmax(0, 1.65fr);
-    align-items: stretch;
-  }
-
-  .account-rail {
-    border-right: 1px solid var(--vp-c-divider);
-    border-bottom: 0;
-  }
-
-  .connection-card,
-  .privacy-note {
-    max-width: none;
-  }
-
-  .mode-switch {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@container (max-width: 620px) {
-  .profile-transfer {
-    border-radius: 10px;
-  }
-
-  .shared-configuration-card {
-    padding: 18px;
-  }
-
-  .shared-configuration-summary {
-    grid-template-columns: 1fr;
-  }
-
-  .shared-configuration-actions {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .shared-configuration-actions button {
-    width: 100%;
-    min-height: 44px;
-  }
-
-  .account-rail {
-    padding: 18px;
-  }
-
-  .auth-form,
-  .category-grid,
-  .backup-summary,
-  .strategy-options {
-    grid-template-columns: 1fr;
-  }
-
-  .transfer-card-header,
-  .mode-panel {
-    padding: 20px 18px;
-  }
-
-  .mode-switch button {
-    justify-content: flex-start;
-    padding: 8px;
-  }
-
-  .panel-intro,
-  .choice-summary,
-  .panel-footer,
-  .review-actions,
-  .recent-backup-box {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .choice-toggle,
-  .panel-footer .primary-button,
-  .review-actions button,
-  .recent-backup-box .secondary-button {
-    width: 100%;
-  }
-
-  .selection-actions {
-    align-self: flex-end;
-  }
-
-  .file-dropzone {
-    min-height: 118px;
-  }
-
-  .transfer-title-row {
-    align-items: flex-start;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    transition: none !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-  }
+@container transfer (max-width: 340px) {
+  .choice-toggle { grid-template-columns: minmax(0, 1fr) auto; }
+  .choice-toggle svg { grid-area: 1 / 2 / 3; }
+  .profile-toolbar .tool-btn { width: 100%; }
 }
 </style>

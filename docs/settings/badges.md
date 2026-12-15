@@ -146,6 +146,7 @@ Don't want to manually paste raw JSON URLs? These community-built web tools let 
 
 | Tool | Description |
 | :--- | :--- |
+| [Nuvio Wiki Badge Editor](/tools#badge-editor) | Choose a template or create a keyword or regex rule, compare stream titles and export your JSON. Editing stays in your browser. |
 | [Badger](https://nintle.github.io/Badger/) | The most popular badge editor — browse community templates, toggle individual badges, change colors and images, preview against real titles, and generate a shareable JSON URL. ([GitHub](https://github.com/Nintle/Badger)) |
 | [BetterFormatter Configurator](https://9mousaa.github.io/BetterFormatter/) | Build custom BetterFormatter presets with a visual editor — choose style, layout, mode, and DV handling. |
 

@@ -2,12 +2,18 @@
 import {
   computed,
   nextTick,
+  onActivated,
   onBeforeUnmount,
+  onDeactivated,
   onMounted,
   reactive,
   ref
 } from 'vue'
 import { useData, withBase } from 'vitepress'
+import {
+  ArrowRight, ArrowRightLeft, ChevronDown, CircleAlert, CircleCheck, CircleX, Coffee,
+  Copy, ExternalLink, Eye, FileArchive, LoaderCircle, LockKeyhole, Star
+} from '@lucide/vue'
 import {
   SERVICE_DEFINITIONS,
   endpointFingerprint,
@@ -79,7 +85,9 @@ const props = withDefaults(defineProps<{
   migrationMode: false
 })
 
-const { lang } = useData()
+// In the two integration guides the embedded bridge sits under an h4.
+const sectionHeading = computed(() => props.hideHeader ? 'h2' : 'h5')
+const { lang, isDark } = useData()
 const isDutch = computed(() => String(lang.value || '').startsWith('nl'))
 const syncCopy = computed(() => isDutch.value ? {
   title: 'Sync Bridge',
@@ -101,7 +109,19 @@ const syncCopy = computed(() => isDutch.value ? {
   jellyfinServerUrl: 'Jellyfin-server-URL',
   jellyfinUsername: 'Gebruikersnaam',
   jellyfinConnect: 'Gebruik de HTTPS-URL waarmee deze browser je Jellyfin-server kan bereiken. Je inloggegevens gaan rechtstreeks naar die server.',
-  swap: 'Bron en bestemming omwisselen',
+  missingConnections: 'Verbind beide accounts om door te gaan.',
+  missingScope: 'Kies minstens één onderdeel.',
+  unsupported: 'Niet beschikbaar voor',
+  change: 'wijziging',
+  changes: 'wijzigingen',
+  showRows: 'Resultaten filteren',
+  allItems: 'Alle items',
+  onlyChanges: 'Alleen wijzigingen',
+  noMatches: 'Geen items met dit resultaat.',
+  shared: 'gedeeld',
+  profileFallback: 'Profiel',
+  syncDetails: 'Wat wordt er overgezet?',
+  loginWindow: 'Je logt in via een nieuw venster.',
   sameService: 'Gebruik twee verschillende accounts, Nuvio-profielen, Plex-servers of Jellyfin-servers. Opent de koppeling opnieuw het eerste account, log dan bij die dienst uit en verbind de bestemming opnieuw.',
   scopes: 'Wat wil je verplaatsen?',
   history: 'Kijkgeschiedenis',
@@ -118,7 +138,6 @@ const syncCopy = computed(() => isDutch.value ? {
   addonNew: 'Nieuw voor Nuvio',
   addonKept: 'Nuvio behouden',
   addonSkipped: 'Overgeslagen',
-  addonsUnit: 'add-ons',
   preview: 'Wijzigingen bekijken',
   previewing: 'Gegevens vergelijken…',
   sync: 'Synchronisatie uitvoeren',
@@ -161,18 +180,16 @@ const syncCopy = computed(() => isDutch.value ? {
   next: 'Volgende',
   page: 'Pagina',
   activity: 'Activiteit',
-  copyActivity: 'Logs kopiÃ«ren',
+  copyActivity: 'Logs kopiëren',
   activityCopied: 'Gekopieerd',
-  activityCopyFailed: 'KopiÃ«ren mislukt',
+  activityCopyFailed: 'Kopiëren mislukt',
   result: 'Synchronisatie voltooid',
   resultWarnings: 'Synchronisatie voltooid met meldingen',
   finishedWarnings: 'Synchronisatie voltooid met meldingen.',
-  secureShort: 'Synchronisatie draait lokaal in je browser',
-  secure: 'Alle vergelijkings- en synchronisatielogica draait lokaal in dit browsertabblad. De Sync Bridge slaat je wachtwoorden, verbindingstokens en gesynchroniseerde gegevens nooit op; wachtwoorden gaan rechtstreeks naar de dienst waarbij je inlogt.',
+  secureShort: 'Je browser voert de synchronisatie uit',
+  secure: 'Je wachtwoord gaat rechtstreeks naar de gekozen dienst. Deze site bewaart geen wachtwoorden, tokens of gesynchroniseerde gegevens.',
   caveat: 'De nieuwste bekeken status wordt verplaatst; afzonderlijke herhaalde afspeelbeurten worden samengevoegd. Trakt-collecties worden opgeslagen titels; benoemde lijsten en beoordelingen blijven bij hun eigen dienst. Plex en Jellyfin kunnen alleen status schrijven voor titels die al op de verbonden server staan.',
-  setupStopped: 'Instellen gestopt',
   noChanges: 'Er zijn geen nieuwe of nieuwere items om te synchroniseren.',
-  authorizeSeparate: 'Autoriseer voor deze kant een afzonderlijke sessie:',
   traktZipHelpBefore: 'Of gebruik het .zip-bestand uit je ',
   traktZipHelpLink: 'Trakt-gegevensexport',
   traktZipHelpAfter: '. Het bestand wordt alleen lokaal in je browser gelezen.',
@@ -184,12 +201,7 @@ const syncCopy = computed(() => isDutch.value ? {
   openStremio: 'Open Stremio-goedkeuring',
   waitingStremio: 'Wachten op Stremio-goedkeuring…',
   passwordFallback: 'Gebruik in plaats daarvan e-mail en wachtwoord',
-  syncPlan: 'Synchronisatieplan',
   providerNotes: 'Koppelings- en providermeldingen',
-  moreNotes: 'extra meldingen in deze run',
-  historyUnit: 'geschiedenis',
-  progressUnit: 'voortgang',
-  savedTitlesUnit: 'opgeslagen titels',
   preparingSync: 'Synchronisatie voorbereiden…',
   verifyingSync: 'Bestemming controleren…',
   keepOpen: 'Laat deze pagina open terwijl je gegevens worden vergeleken, geschreven en gecontroleerd.',
@@ -206,7 +218,7 @@ const syncCopy = computed(() => isDutch.value ? {
 } : {
   title: 'Sync Bridge',
   subtitle: 'Move watch history, playback progress, and saved titles between Simkl, Stremio, Trakt, Plex, Jellyfin, and Nuvio.',
-  info: 'Connect a source and destination and start syncing directly. Previewing changes is optional. Existing destination data is preserved.',
+  info: 'Connect both accounts. You can preview changes or sync right away. Your existing data is kept.',
   simklImportAccess: 'Importing to Simkl requires a Simkl Pro or VIP account. Exporting from Simkl is available to everyone.',
   simklUpgrade: 'Get Simkl Pro or VIP',
   source: 'Source',
@@ -223,7 +235,19 @@ const syncCopy = computed(() => isDutch.value ? {
   jellyfinServerUrl: 'Jellyfin server URL',
   jellyfinUsername: 'Username',
   jellyfinConnect: 'Use the HTTPS URL this browser can reach for your Jellyfin server. Your credentials go directly to that server.',
-  swap: 'Swap source and destination',
+  missingConnections: 'Connect both accounts to continue.',
+  missingScope: 'Select at least one category to continue.',
+  unsupported: 'Not available for',
+  change: 'change',
+  changes: 'changes',
+  showRows: 'Filter results',
+  allItems: 'All items',
+  onlyChanges: 'Changes only',
+  noMatches: 'No items have this outcome.',
+  shared: 'shared',
+  profileFallback: 'Profile',
+  syncDetails: 'How transfers work',
+  loginWindow: 'Sign in through the window that opens.',
   sameService: 'Use two different accounts, Nuvio profiles, Plex servers, or Jellyfin servers. If sign-in reopens the first account, sign out at that service and reconnect the destination.',
   scopes: 'What should move?',
   history: 'Watch history',
@@ -240,7 +264,6 @@ const syncCopy = computed(() => isDutch.value ? {
   addonNew: 'New to Nuvio',
   addonKept: 'Nuvio kept',
   addonSkipped: 'Skipped',
-  addonsUnit: 'add-ons',
   preview: 'Preview changes',
   previewing: 'Comparing data…',
   sync: 'Run sync',
@@ -290,11 +313,9 @@ const syncCopy = computed(() => isDutch.value ? {
   resultWarnings: 'Sync complete with notes',
   finishedWarnings: 'Sync complete with notes.',
   secureShort: 'Sync runs locally in your browser',
-  secure: 'All comparison and sync logic runs locally in this browser tab. The Sync Bridge never stores your passwords, connection tokens, or synced data; passwords go directly to the service you sign in to.',
-  caveat: 'The latest watched state is transferred; individual replay events are collapsed. Trakt collections become saved titles; named lists and ratings stay provider-native. Plex and Jellyfin can only write state for titles already present on the connected server.',
-  setupStopped: 'Setup stopped',
+  secure: 'Passwords go directly to the service you choose. This site never saves passwords, tokens or synced data.',
+  caveat: 'Only your latest watch is transferred, not each replay. Trakt collections become saved titles. Named lists and ratings stay with their service. Plex and Jellyfin can only update titles already on the connected server.',
   noChanges: 'There are no new or newer items to sync.',
-  authorizeSeparate: 'Authorize a separate session for this side:',
   traktZipHelpBefore: 'Or use the .zip file from your ',
   traktZipHelpLink: 'Trakt data export',
   traktZipHelpAfter: '. The file is read only in your browser.',
@@ -306,12 +327,7 @@ const syncCopy = computed(() => isDutch.value ? {
   openStremio: 'Open Stremio approval',
   waitingStremio: 'Waiting for Stremio approval…',
   passwordFallback: 'Use email and password instead',
-  syncPlan: 'Sync plan',
   providerNotes: 'Mapping and provider notes',
-  moreNotes: 'more notes in this run',
-  historyUnit: 'history',
-  progressUnit: 'progress',
-  savedTitlesUnit: 'saved titles',
   preparingSync: 'Preparing your sync…',
   verifyingSync: 'Verifying the destination…',
   keepOpen: 'Keep this page open while your data is compared, written, and verified.',
@@ -351,9 +367,7 @@ const copy = computed(() => {
     secureShort: 'De migratie draait lokaal in je browser',
     secure: 'Je inloggegevens en migratiedata blijven in dit browsertabblad. Ze gaan rechtstreeks naar Stremio en Nuvio en worden nooit door deze site opgeslagen.',
     caveat: 'Je bestaande Nuvio-gegevens blijven behouden. Alleen ontbrekende of nieuwere status uit Stremio wordt toegevoegd of bijgewerkt; herhaalde afspeelbeurten worden samengevoegd tot de nieuwste bekeken status.',
-    setupStopped: 'Migratie instellen gestopt',
     noChanges: 'Nuvio is al bijgewerkt voor de gekozen onderdelen.',
-    syncPlan: 'Inhoud van de migratie',
     providerNotes: 'Migratiemeldingen',
     preparingSync: 'Je migratie voorbereiden…',
     verifyingSync: 'Nuvio controleren…',
@@ -380,11 +394,9 @@ const copy = computed(() => {
     resultWarnings: 'Migration complete with notes',
     finishedWarnings: 'Migration complete with notes.',
     secureShort: 'Migration runs locally in your browser',
-    secure: 'Your sign-in details and migration data stay in this browser tab. They go directly to Stremio and Nuvio and are never stored by this site.',
+    secure: 'Sign-in details go directly to Stremio and Nuvio. This site never saves your credentials or migration data.',
     caveat: 'Your existing Nuvio data is kept. Only missing or newer state from Stremio is added or updated; repeated plays are combined into the latest watched state.',
-    setupStopped: 'Migration setup stopped',
     noChanges: 'Nuvio is already up to date for the selected categories.',
-    syncPlan: 'Migration contents',
     providerNotes: 'Migration notes',
     preparingSync: 'Preparing your migration…',
     verifyingSync: 'Checking Nuvio…',
@@ -403,7 +415,7 @@ const SERVICE_LOGOS: Record<ServiceId, string> = {
   trakt: '/service-logos/trakt.svg',
   plex: '/service-logos/plex.svg',
   jellyfin: '/service-logos/jellyfin.svg',
-  nuvio: '/official_logo_original.png'
+  nuvio: '/logo-contrast.png'
 }
 const isCollapsed = ref(!props.defaultExpanded)
 const selectedService = reactive<Record<BridgeSlot, ServiceId>>({
@@ -449,7 +461,11 @@ const syncResult = ref<PushResult | null>(null)
 const activity = ref<string[]>([])
 const activityCopyStatus = ref<'idle' | 'copied' | 'failed'>('idle')
 const syncViewOpen = ref(false)
-const syncView = ref<HTMLElement | null>(null)
+const activeEditor = ref(true)
+const syncView = ref<HTMLDialogElement | null>(null)
+const syncAction = ref<HTMLButtonElement | null>(null)
+const previewHeading = ref<HTMLElement | null>(null)
+const previewFilter = ref<'all' | 'changes' | 'skipped' | 'present'>('all')
 const previewPage = ref(1)
 const previewPageSize = 50
 
@@ -464,7 +480,7 @@ interface OAuthTransaction {
 const oauthTransactions = new Map<string, OAuthTransaction>()
 const stremioPopups: Record<BridgeSlot, Window | null> = { source: null, destination: null }
 const plexPopups: Record<BridgeSlot, Window | null> = { source: null, destination: null }
-let componentMounted = false
+const componentMounted = ref(false)
 let activityCopyResetTimer: ReturnType<typeof setTimeout> | null = null
 
 const endpointValidation = computed(() => validateEndpointPair(
@@ -514,6 +530,9 @@ const transferCount = computed(() => preview.value
     + preview.value.transfer.library.length
   : 0
 )
+function changeSummary(count: number) {
+  return `${count} ${count === 1 ? copy.value.change : copy.value.changes}`
+}
 const skippedIssueCount = computed(() => providerIssues.value.filter(issue => (
   issue.status === 'unresolved' || issue.status === 'ambiguous'
 )).length)
@@ -558,13 +577,22 @@ const finishedIssueGroups = computed(() => {
   return [...groups.values()]
 })
 const latestActivity = computed(() => activity.value[activity.value.length - 1] || statusMessage.value)
+const filteredRows = computed(() => {
+  const rows = preview.value?.rows ?? []
+  switch (previewFilter.value) {
+    case 'changes': return rows.filter(row => row.outcome === 'add' || row.outcome === 'update')
+    case 'skipped': return rows.filter(row => row.outcome === 'unresolved' || row.outcome === 'ambiguous')
+    case 'present': return rows.filter(row => row.outcome === 'already-present')
+    default: return rows
+  }
+})
 const previewRows = computed(() => {
   const start = (previewPage.value - 1) * previewPageSize
-  return preview.value?.rows.slice(start, start + previewPageSize) || []
+  return filteredRows.value.slice(start, start + previewPageSize)
 })
 const previewPages = computed(() => Math.max(
   1,
-  Math.ceil((preview.value?.rows.length || 0) / previewPageSize)
+  Math.ceil(filteredRows.value.length / previewPageSize)
 ))
 const previewIssueDetails = computed(() => {
   const rows = preview.value?.rows || []
@@ -575,8 +603,27 @@ const previewIssueDetails = computed(() => {
   }))
 })
 
-let documentOverflowBeforeSync = ''
-let documentScrollLocked = false
+const resultCounts = computed(() => {
+  if (!syncResult.value) return ''
+  const { history, progress, library } = syncResult.value.written
+  const labels = copy.value
+  const counts = []
+  if (effectiveScopes.value.history) counts.push(`${labels.history}: ${history}`)
+  if (effectiveScopes.value.progress) counts.push(`${labels.progress}: ${progress}`)
+  if (effectiveScopes.value.library) counts.push(`${labels.library}: ${library}`)
+  if (effectiveAddonMigration.value) counts.push(`${labels.addons}: ${addonResult.value?.written || 0}`)
+  return counts.join(' · ')
+})
+
+function serviceName(slot: BridgeSlot) {
+  return SERVICE_DEFINITIONS[selectedService[slot]].label
+}
+
+function toggleScope(scope: keyof SyncScopes) {
+  if (routeLocked.value || !routeScopeSupport.value[scope]) return
+  scopes[scope] = !scopes[scope]
+  clearPreview()
+}
 
 function slotLabel(slot: BridgeSlot) {
   return slot === 'source' ? copy.value.source : copy.value.destination
@@ -609,6 +656,9 @@ function diagnosticLabel(key: PreviewDiagnosticKey): string {
 }
 
 function serviceLogo(service: ServiceId) {
+  // The collapsed bridge in integration guides is pre-rendered. Match its
+  // light markup until hydration, then apply the reader's saved theme.
+  if (service === 'nuvio' && componentMounted.value && isDark.value) return withBase('/logo.png')
   return withBase(SERVICE_LOGOS[service])
 }
 
@@ -675,26 +725,18 @@ function wait(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-function restoreDocumentScroll() {
-  if (!documentScrollLocked || typeof document === 'undefined') return
-  document.documentElement.style.overflow = documentOverflowBeforeSync
-  documentScrollLocked = false
-}
-
 function openSyncView() {
-  if (!syncViewOpen.value && typeof document !== 'undefined') {
-    documentOverflowBeforeSync = document.documentElement.style.overflow
-    document.documentElement.style.overflow = 'hidden'
-    documentScrollLocked = true
-  }
   syncViewOpen.value = true
-  void nextTick(() => syncView.value?.focus())
+  // The native modal keeps keyboard focus and the rest of the site inert during a write.
+  void nextTick(() => syncView.value?.showModal())
 }
 
 function closeSyncView() {
   if (actionBusy.value === 'sync') return
+  syncView.value?.close()
   syncViewOpen.value = false
-  restoreDocumentScroll()
+  // The initiating button is disabled during a write, so browser focus restoration can miss it.
+  void nextTick(() => syncAction.value?.focus({ preventScroll: true }))
 }
 
 function clearPreview() {
@@ -762,7 +804,7 @@ async function connectStremioDevice(slot: BridgeSlot) {
   try {
     const deviceLink = await createStremioDeviceLink()
     if (
-      !componentMounted
+      !componentMounted.value
       || attempt !== stremioLinkAttempt[slot]
       || selectedService[slot] !== 'stremio'
     ) {
@@ -816,7 +858,7 @@ async function connectPlex(slot: BridgeSlot) {
   appendLog(`Creating a Plex sign-in link for the ${slotLabel(slot).toLowerCase()}...`)
   try {
     const pin = await createPlexPinLink()
-    if (!componentMounted || attempt !== plexLinkAttempt[slot] || selectedService[slot] !== 'plex') {
+    if (!componentMounted.value || attempt !== plexLinkAttempt[slot] || selectedService[slot] !== 'plex') {
       if (!popup.closed) popup.close()
       return
     }
@@ -866,7 +908,7 @@ function updatePlexServer(slot: BridgeSlot, event: Event) {
 }
 
 function oauthUrl(path: string) {
-  return new URL(withBase(path), window.location.origin).toString()
+  return new URL(path, window.location.origin).toString()
 }
 
 async function connectOAuth(slot: BridgeSlot) {
@@ -884,7 +926,7 @@ async function connectOAuth(slot: BridgeSlot) {
   globalError.value = ''
   appendLog(`Opening ${SERVICE_DEFINITIONS[service].label} authorization for the ${slotLabel(slot).toLowerCase()}...`)
   try {
-    const response = await fetch(withBase(`/api/${service}/login-url`), {
+    const response = await fetch(`/api/${service}/login-url`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ return_origin: window.location.origin })
@@ -893,7 +935,7 @@ async function connectOAuth(slot: BridgeSlot) {
     if (!response.ok) throw new Error(data?.error || data?.message || `${response.status} ${response.statusText}`)
     if (!data?.url || !data?.state) throw new Error('The authorization server returned an incomplete transaction.')
     if (
-      !componentMounted
+      !componentMounted.value
       || attempt !== connectionAttempt[slot]
       || selectedService[slot] !== service
     ) {
@@ -1159,12 +1201,14 @@ async function buildPreview() {
     appendIssueLogs(providerIssues.value)
     if (plannedAddons) recordAddonSkips(plannedAddons)
     previewSignature.value = currentSignature.value
+    previewFilter.value = 'all'
     previewPage.value = 1
     const changes = (prepared ? planTransferCount(prepared.plan) : 0)
       + (plannedAddons?.additions.length || 0)
     const mappingSkips = prepared?.plan.stats.skipped || 0
     appendLog(`Preview ready: ${changes} changes, ${mappingSkips} mapping skips.`)
-    statusMessage.value = `${changes} changes ready to review.`
+    statusMessage.value = `${copy.value.previewTitle}: ${changeSummary(changes)}.`
+    void nextTick(() => previewHeading.value?.focus())
   } catch (error: any) {
     preview.value = null
     addonPreview.value = null
@@ -1337,18 +1381,24 @@ function previewRowForIssue(
   }) || null
 }
 
-function outcomeClass(outcome: string) {
-  return `outcome-${outcome}`
-}
-
 onMounted(() => {
-  componentMounted = true
+  componentMounted.value = true
   window.addEventListener('message', handleOAuthMessage)
 })
+// A browser back/forward action can switch KeepAlive editors even with a modal open.
+// Keep the write and its result, but never block another editor with this dialog.
+onDeactivated(() => {
+  activeEditor.value = false
+  syncView.value?.close()
+})
+onActivated(() => {
+  activeEditor.value = true
+  if (syncViewOpen.value) openSyncView()
+})
 onBeforeUnmount(() => {
-  componentMounted = false
+  componentMounted.value = false
   if (activityCopyResetTimer) clearTimeout(activityCopyResetTimer)
-  restoreDocumentScroll()
+  syncView.value?.close()
   connectionAttempt.source++
   connectionAttempt.destination++
   stremioLinkAttempt.source++
@@ -1374,206 +1424,137 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div :class="['bridge-wrapper', { 'is-migration': props.migrationMode }]">
-    <div v-if="!hideTip" class="custom-block tip bridge-tip">
-      <p class="custom-block-title">INFO</p>
-      <p>{{ copy.info }}</p>
-    </div>
-
-    <section
-      class="sync-bridge border-base"
-      :class="{
-        'is-expanded': !isCollapsed,
-        'is-standalone': hideHeader,
-        'is-migration': props.migrationMode
-      }"
+  <div class="wiki-tool not-prose bridge tool-stack" :class="{ 'bridge-embedded': !hideHeader }">
+    <p v-if="!hideTip" class="tool-muted">{{ copy.info }}</p>
+    <button
+      v-if="!hideHeader"
+      type="button"
+      class="bridge-toggle tool-panel"
+      :aria-expanded="!isCollapsed"
+      @click="isCollapsed = !isCollapsed"
     >
-      <button
-        v-if="!hideHeader"
-        class="bridge-header"
-        type="button"
-        :aria-expanded="!isCollapsed"
-        @click="isCollapsed = !isCollapsed"
-      >
-        <span class="bridge-brand">
-          <img :src="withBase('/tools_icon_coloured.webp')" class="bridge-logo" alt="" aria-hidden="true" />
-          <span>{{ copy.title }}</span>
-        </span>
-        <span class="header-meta">
-          <span v-if="!isCollapsed" class="secure-note">{{ copy.secureShort }}</span>
-          <svg viewBox="0 0 20 20" aria-hidden="true" :class="['header-arrow', { rotated: !isCollapsed }]">
-            <path d="m6 8 4 4 4-4" />
-          </svg>
-        </span>
-      </button>
+      <ArrowRightLeft aria-hidden="true" :size="19" />
+      {{ copy.title }}
+      <ChevronDown aria-hidden="true" :size="18" />
+    </button>
 
-      <div v-show="!isCollapsed" class="bridge-body">
-        <div v-if="!hideHeader" class="bridge-intro">
-          <div>
-            <p>{{ copy.subtitle }}</p>
+    <div v-show="!isCollapsed" class="tool-stack">
+      <p v-if="!hideHeader" class="tool-muted">{{ copy.subtitle }}</p>
+      <p class="bridge-privacy tool-hint">
+        <LockKeyhole :size="16" aria-hidden="true" />
+        <span><strong>{{ copy.secureShort }}.</strong> {{ copy.secure }}</span>
+      </p>
+
+      <div class="tool-panel bridge-route">
+        <section
+          v-for="slot in bridgeSlots"
+          :key="slot"
+          class="tool-stack endpoint"
+          :aria-label="slotLabel(slot)"
+        >
+          <ArrowRight v-if="slot === 'destination'" class="direction" :size="30" aria-hidden="true" />
+          <div class="tool-group bridge-row">
+            <component :is="sectionHeading" class="tool-group">
+              <img v-if="migrationMode" :src="serviceLogo(selectedService[slot])" alt="" class="service-icon" />
+              {{ slotLabel(slot) }}
+            </component>
+            <span v-if="connections[slot]" class="tool-group connected" role="status">
+              <CircleCheck :size="16" aria-hidden="true" /> {{ copy.connected }}
+            </span>
           </div>
-          <span class="route-badge">{{ routeName }}</span>
-        </div>
-
-        <p class="security-line">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8V6a5 5 0 0 1 10 0v2" /><rect x="3" y="8" width="14" height="10" rx="3" /></svg>
-          {{ copy.secure }}
-        </p>
-
-        <div v-if="globalError" class="error-panel" role="alert">
-          <span class="error-mark" aria-hidden="true">!</span>
-          <div><strong>{{ copy.setupStopped }}</strong><p>{{ globalError }}</p></div>
-        </div>
-
-        <div class="route-builder">
-          <article
-            v-for="slot in bridgeSlots"
-            :key="slot"
-            class="endpoint-card"
-            :aria-labelledby="`bridge-${slot}-label bridge-${slot}-heading`"
-          >
-            <div class="endpoint-heading">
-              <span class="step-number">{{ slot === 'source' ? 1 : 2 }}</span>
-              <div>
-                <span :id="`bridge-${slot}-label`" class="eyebrow">{{ slotLabel(slot) }}</span>
-                <strong :id="`bridge-${slot}-heading`">{{ SERVICE_DEFINITIONS[selectedService[slot]].accountLabel }}</strong>
-              </div>
-              <span v-if="connections[slot]" class="connected-badge">{{ copy.connected }}</span>
-            </div>
-
-            <label v-if="!props.migrationMode" class="service-picker" :for="`bridge-${slot}-service`">
-              <span class="sr-only">{{ copy.chooseService }}: {{ slotLabel(slot) }}</span>
-              <span class="service-select-shell">
-                <img
-                  :src="serviceLogo(selectedService[slot])"
-                  class="service-logo"
-                  alt=""
-                  aria-hidden="true"
-                />
-                <select
-                  :id="`bridge-${slot}-service`"
-                  :name="`${slot}-service`"
-                  :value="selectedService[slot]"
-                  :aria-label="`${copy.chooseService}: ${slotLabel(slot)}`"
-                  :disabled="routeLocked || props.lockRoute"
-                  @change="handleServiceChange(slot, $event)"
-                >
-                  <option v-for="service in servicesForSlot(slot)" :key="service" :value="service">
-                    {{ SERVICE_DEFINITIONS[service].label }}
-                  </option>
-                </select>
-                <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path d="m6 8 4 4 4-4" />
-                </svg>
-              </span>
-            </label>
-            <div v-else class="fixed-service" aria-hidden="true">
-              <img
-                :src="serviceLogo(selectedService[slot])"
-                class="service-logo"
-                alt=""
-              />
-              <strong>{{ SERVICE_DEFINITIONS[selectedService[slot]].label }}</strong>
-            </div>
-
-            <div
-              v-if="slot === 'destination' && selectedService[slot] === 'simkl' && selectedService.source !== 'nuvio'"
-              class="provider-access-note"
+          <div v-if="!migrationMode" class="service-select">
+            <img :src="serviceLogo(selectedService[slot])" alt="" class="service-icon" />
+            <select
+              class="tool-input"
+              :name="`${slot}-service`"
+              :aria-label="`${copy.chooseService}: ${slotLabel(slot)}`"
+              :disabled="routeLocked || lockRoute"
+              :value="selectedService[slot]"
+              @change="handleServiceChange(slot, $event)"
             >
-              <p>{{ copy.simklImportAccess }}</p>
-              <a
-                class="primary-button simkl-upgrade-button"
-                href="https://simkl.com/vip/?invite-from=8786941"
-                target="_blank"
-                rel="noopener noreferrer sponsored"
-              >
-                {{ copy.simklUpgrade }}
-              </a>
-            </div>
+              <option v-for="service in servicesForSlot(slot)" :key="service" :value="service">
+                {{ SERVICE_DEFINITIONS[service].label }}
+              </option>
+            </select>
+            <ChevronDown :size="16" aria-hidden="true" />
+          </div>
 
-            <div v-if="connections[slot]" class="connection-summary">
-              <img
-                :src="serviceLogo(connections[slot]!.service)"
-                class="service-avatar"
-                alt=""
-                aria-hidden="true"
-              />
-              <span class="account-copy">
+          <p v-if="slot === 'destination' && selectedService[slot] === 'simkl' && selectedService.source !== 'nuvio'" class="tool-hint">
+            {{ copy.simklImportAccess }}
+            <a href="https://simkl.com/vip/?invite-from=8786941" target="_blank" rel="noopener noreferrer sponsored">{{ copy.simklUpgrade }}</a>
+          </p>
+
+          <template v-if="connections[slot]">
+            <div class="tool-group bridge-row">
+              <div>
                 <strong>{{ connections[slot]!.displayName || connections[slot]!.accountId }}</strong>
-                <small>{{ SERVICE_DEFINITIONS[connections[slot]!.service].label }} · {{ connections[slot]!.accountId }}</small>
-              </span>
+                <p v-if="connections[slot]!.displayName && connections[slot]!.displayName !== connections[slot]!.accountId" class="tool-hint">
+                  {{ serviceName(slot) }} · {{ connections[slot]!.accountId }}
+                </p>
+              </div>
               <button
                 type="button"
-                class="text-button"
-                :aria-label="`${copy.disconnect} ${slotLabel(slot)} ${SERVICE_DEFINITIONS[connections[slot]!.service].label}`"
+                class="tool-btn tool-btn--sm"
+                :aria-label="`${copy.disconnect} ${slotLabel(slot)} ${serviceName(slot)}`"
                 :disabled="routeLocked"
                 @click="disconnect(slot)"
               >
                 {{ copy.disconnect }}
               </button>
             </div>
-
-            <label v-if="connections[slot]?.service === 'nuvio'" class="field-block">
-              <span>{{ copy.profile }}</span>
+            <label v-if="connections[slot]!.service === 'nuvio'" class="bridge-field">
+              {{ copy.profile }}
               <select
+                class="tool-input"
                 :value="connections[slot]!.profileId"
                 :aria-label="`${slotLabel(slot)} ${copy.profile}`"
                 :disabled="routeLocked"
                 @change="updateNuvioProfile(slot, $event)"
               >
-                <option
-                  v-for="profile in connections[slot]!.profiles"
-                  :key="profile.profile_index"
-                  :value="profile.profile_index"
-                >
-                  {{ profile.name || `Profile ${profile.profile_index}` }}
+                <option v-for="profile in connections[slot]!.profiles" :key="profile.profile_index" :value="profile.profile_index">
+                  {{ profile.name || `${copy.profileFallback} ${profile.profile_index}` }}
                 </option>
               </select>
             </label>
-
-            <label v-if="connections[slot]?.service === 'plex'" class="field-block">
-              <span>{{ copy.plexServer }}</span>
+            <label v-if="connections[slot]!.service === 'plex'" class="bridge-field">
+              {{ copy.plexServer }}
               <select
+                class="tool-input"
                 :value="connections[slot]!.serverId"
                 :aria-label="`${slotLabel(slot)} ${copy.plexServer}`"
                 :disabled="routeLocked"
                 @change="updatePlexServer(slot, $event)"
               >
-                <option
-                  v-for="server in connections[slot]!.servers"
-                  :key="server.id"
-                  :value="server.id"
-                >
-                  {{ server.name }}{{ server.owned ? '' : ' · shared' }}
+                <option v-for="server in connections[slot]!.servers" :key="server.id" :value="server.id">
+                  {{ server.name }}{{ server.owned ? '' : ` · ${copy.shared}` }}
                 </option>
               </select>
             </label>
+          </template>
 
-            <div v-if="!connections[slot] && ['trakt', 'simkl'].includes(selectedService[slot])" class="connect-area">
-              <p>{{ copy.authorizeSeparate }} {{ SERVICE_DEFINITIONS[selectedService[slot]].label }}</p>
+          <template v-else>
+            <template v-if="['trakt', 'simkl'].includes(selectedService[slot])">
+              <p class="tool-hint">{{ copy.loginWindow }}</p>
               <button
+                class="tool-btn"
                 type="button"
-                class="primary-button connect-button"
-                :aria-label="`${copy.connect} ${SERVICE_DEFINITIONS[selectedService[slot]].label} ${slotLabel(slot)}`"
+                :aria-label="`${copy.connect} ${serviceName(slot)} ${slotLabel(slot)}`"
                 :disabled="connectionBusy[slot]"
                 @click="connectOAuth(slot)"
               >
-                {{ connectionBusy[slot] ? copy.connecting : `${copy.connect} ${SERVICE_DEFINITIONS[selectedService[slot]].label}` }}
+                <ExternalLink :size="16" aria-hidden="true" />
+                {{ connectionBusy[slot] ? copy.connecting : `${copy.connect} ${serviceName(slot)}` }}
               </button>
-              <div
-                v-if="slot === 'source' && selectedService[slot] === 'trakt'"
-                class="trakt-export-import"
-              >
-                <p>
+              <div v-if="slot === 'source' && selectedService.source === 'trakt'" class="tool-stack archive">
+                <p class="tool-hint">
                   {{ copy.traktZipHelpBefore }}<a
                     href="https://app.trakt.tv/settings/data?mode=media"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="trakt-export-link"
                   >{{ copy.traktZipHelpLink }}</a>{{ copy.traktZipHelpAfter }}
                 </p>
-                <label class="secondary-button connect-button file-button">
-                  {{ copy.traktZipChoose }}
+                <label class="tool-btn file-picker" :aria-disabled="connectionBusy.source">
+                  <FileArchive aria-hidden="true" /> {{ copy.traktZipChoose }}
                   <input
                     type="file"
                     accept=".zip,application/zip"
@@ -1582,233 +1563,172 @@ onBeforeUnmount(() => {
                   />
                 </label>
               </div>
-            </div>
+            </template>
 
-            <form
-              v-if="!connections[slot] && selectedService[slot] === 'nuvio'"
-              class="credential-form"
-              @submit.prevent="connectPasswordService(slot)"
-            >
-              <label class="field-block">
-                <span>{{ copy.email }}</span>
-                <input
-                  v-model="forms[slot].email"
-                  type="email"
-                  autocomplete="username"
-                  :aria-label="`${slotLabel(slot)} ${SERVICE_DEFINITIONS[selectedService[slot]].label} ${copy.email}`"
-                  placeholder="you@example.com"
-                />
-              </label>
-              <label class="field-block">
-                <span>{{ copy.password }}</span>
-                <input
-                  v-model="forms[slot].password"
-                  type="password"
-                  autocomplete="current-password"
-                  :aria-label="`${slotLabel(slot)} ${SERVICE_DEFINITIONS[selectedService[slot]].label} ${copy.password}`"
-                />
-              </label>
-              <button
-                type="submit"
-                class="primary-button connect-button"
-                :aria-label="`${copy.connect} ${SERVICE_DEFINITIONS[selectedService[slot]].label} ${slotLabel(slot)}`"
-                :disabled="connectionBusy[slot]"
-              >
-                {{ connectionBusy[slot] ? copy.connecting : `${copy.connect} ${SERVICE_DEFINITIONS[selectedService[slot]].label}` }}
-              </button>
-            </form>
-
-            <div v-if="!connections[slot] && selectedService[slot] === 'jellyfin'" class="connect-area">
-              <p>{{ copy.jellyfinConnect }}</p>
-              <form class="credential-form" @submit.prevent="connectJellyfin(slot)">
-                <label class="field-block server-url-field">
-                  <span>{{ copy.jellyfinServerUrl }}</span>
-                  <input
-                    v-model="forms[slot].serverUrl"
-                    type="url"
-                    inputmode="url"
-                    autocomplete="url"
-                    :aria-label="`${slotLabel(slot)} ${copy.jellyfinServerUrl}`"
-                    placeholder="https://jellyfin.example.com"
-                  />
-                </label>
-                <label class="field-block">
-                  <span>{{ copy.jellyfinUsername }}</span>
-                  <input
-                    v-model="forms[slot].username"
-                    type="text"
-                    autocomplete="username"
-                    :aria-label="`${slotLabel(slot)} Jellyfin ${copy.jellyfinUsername}`"
-                  />
-                </label>
-                <label class="field-block">
-                  <span>{{ copy.password }}</span>
-                  <input
-                    v-model="forms[slot].password"
-                    type="password"
-                    autocomplete="current-password"
-                    :aria-label="`${slotLabel(slot)} Jellyfin ${copy.password}`"
-                  />
-                </label>
-                <button
-                  type="submit"
-                  class="primary-button connect-button"
-                  :aria-label="`${copy.connect} Jellyfin ${slotLabel(slot)}`"
-                  :disabled="connectionBusy[slot]"
-                >
-                  {{ connectionBusy[slot] ? copy.connecting : `${copy.connect} Jellyfin` }}
-                </button>
-              </form>
-            </div>
-
-            <div v-if="!connections[slot] && selectedService[slot] === 'stremio'" class="connect-area">
-              <p>{{ copy.stremioDevice }}</p>
-              <a
-                v-if="stremioLinks[slot]"
-                class="device-link"
-                :href="stremioLinks[slot]!.link"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
+            <template v-if="selectedService[slot] === 'stremio' || selectedService[slot] === 'plex'">
+              <p class="tool-hint">{{ selectedService[slot] === 'stremio' ? copy.stremioDevice : copy.plexDevice }}</p>
+              <a v-if="stremioLinks[slot]" :href="stremioLinks[slot]!.link" target="_blank" rel="noopener noreferrer">
                 {{ copy.openStremio }} · {{ stremioLinks[slot]!.code }}
               </a>
-              <button
-                type="button"
-                class="primary-button connect-button"
-                :aria-label="`${copy.connect} Stremio ${slotLabel(slot)}`"
-                :disabled="connectionBusy[slot]"
-                @click="connectStremioDevice(slot)"
-              >
-                {{ connectionBusy[slot] ? copy.waitingStremio : `${copy.connect} Stremio` }}
-              </button>
-              <details class="password-fallback">
-                <summary>{{ copy.passwordFallback }}</summary>
-                <form class="credential-form" @submit.prevent="connectPasswordService(slot)">
-                  <label class="field-block">
-                    <span>{{ copy.email }}</span>
-                    <input
-                      v-model="forms[slot].email"
-                      type="email"
-                      autocomplete="username"
-                      :aria-label="`${slotLabel(slot)} Stremio ${copy.email}`"
-                      placeholder="you@example.com"
-                    />
-                  </label>
-                  <label class="field-block">
-                    <span>{{ copy.password }}</span>
-                    <input
-                      v-model="forms[slot].password"
-                      type="password"
-                      autocomplete="current-password"
-                      :aria-label="`${slotLabel(slot)} Stremio ${copy.password}`"
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    class="secondary-button connect-button"
-                    :aria-label="`${copy.connect} Stremio ${slotLabel(slot)}`"
-                    :disabled="connectionBusy[slot]"
-                  >
-                    {{ copy.connect }} Stremio
-                  </button>
-                </form>
-              </details>
-            </div>
-
-            <div v-if="!connections[slot] && selectedService[slot] === 'plex'" class="connect-area">
-              <p>{{ copy.plexDevice }}</p>
-              <a
-                v-if="plexLinks[slot]"
-                class="device-link"
-                :href="plexLinks[slot]!.link"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
+              <a v-if="plexLinks[slot]" :href="plexLinks[slot]!.link" target="_blank" rel="noopener noreferrer">
                 {{ copy.openPlex }}
               </a>
               <button
                 type="button"
-                class="primary-button connect-button"
-                :aria-label="`${copy.connect} Plex ${slotLabel(slot)}`"
+                class="tool-btn"
+                :aria-label="`${copy.connect} ${serviceName(slot)} ${slotLabel(slot)}`"
                 :disabled="connectionBusy[slot]"
-                @click="connectPlex(slot)"
+                @click="selectedService[slot] === 'stremio' ? connectStremioDevice(slot) : connectPlex(slot)"
               >
-                {{ connectionBusy[slot] ? copy.waitingPlex : `${copy.connect} Plex` }}
+                <ExternalLink aria-hidden="true" />
+                {{ connectionBusy[slot]
+                  ? (selectedService[slot] === 'stremio' ? copy.waitingStremio : copy.waitingPlex)
+                  : `${copy.connect} ${serviceName(slot)}` }}
               </button>
-            </div>
-          </article>
+            </template>
 
-        </div>
-
-        <p v-if="sameService" class="same-service-note">
-          <strong>{{ routeName }}:</strong> {{ copy.sameService }}
-        </p>
-        <p v-if="connections.source && connections.destination && !endpointValidation.valid" class="validation-note" role="alert">
-          {{ endpointValidation.message }}
-        </p>
-
-        <section class="scope-panel" aria-labelledby="bridge-scope-title">
-          <div class="section-heading">
-            <span class="step-number">3</span>
-            <div><span class="eyebrow">{{ copy.syncPlan }}</span><strong id="bridge-scope-title">{{ copy.scopes }}</strong></div>
-          </div>
-          <div :class="['scope-grid', { 'scope-grid--addons': props.enableAddonMigration }]">
-            <label
-              v-for="scope in (['history', 'progress', 'library'] as const)"
-              :key="scope"
-              :class="['scope-option', { 'is-unsupported': !routeScopeSupport[scope] }]"
+            <component
+              :is="selectedService[slot] === 'stremio' ? 'details' : 'div'"
+              v-if="['nuvio', 'jellyfin', 'stremio'].includes(selectedService[slot])"
+              :key="selectedService[slot]"
             >
-              <input
-                v-model="scopes[scope]"
-                type="checkbox"
-                :disabled="routeLocked || !routeScopeSupport[scope]"
-                @change="clearPreview"
-              />
-              <span class="check-box" aria-hidden="true">
-                <svg viewBox="0 0 16 16"><path d="m3 8 3 3 7-7" /></svg>
-              </span>
-              <span><strong>{{ copy[scope] }}</strong><small>{{ copy[`${scope}Help` as keyof typeof copy] }}</small></span>
-            </label>
-            <label
-              v-if="props.enableAddonMigration"
-              :class="['scope-option', { 'is-unsupported': !addonScopeSupported }]"
-            >
-              <input
-                v-model="addonMigrationSelected"
-                type="checkbox"
-                :disabled="routeLocked || !addonScopeSupported"
-                @change="clearPreview"
-              />
-              <span class="check-box" aria-hidden="true">
-                <svg viewBox="0 0 16 16"><path d="m3 8 3 3 7-7" /></svg>
-              </span>
-              <span><strong>{{ copy.addons }}</strong><small>{{ copy.addonsHelp }}</small></span>
-            </label>
-          </div>
-          <p v-if="props.enableAddonMigration" class="addon-privacy-note">
-            <strong>{{ copy.addons }}:</strong> {{ copy.addonPrivacy }}
-          </p>
-          <p class="caveat-note">{{ copy.caveat }}</p>
+              <summary v-if="selectedService[slot] === 'stremio'">{{ copy.passwordFallback }}</summary>
+              <form class="tool-stack credential-form" @submit.prevent="selectedService[slot] === 'jellyfin' ? connectJellyfin(slot) : connectPasswordService(slot)">
+                <template v-if="selectedService[slot] === 'jellyfin'">
+                  <p class="tool-hint">{{ copy.jellyfinConnect }}</p>
+                  <label class="bridge-field">
+                    {{ copy.jellyfinServerUrl }}
+                    <input
+                      v-model="forms[slot].serverUrl"
+                      class="tool-input"
+                      type="url"
+                      inputmode="url"
+                      autocomplete="url"
+                      placeholder="https://jellyfin.example.com"
+                      :aria-label="`${slotLabel(slot)} ${copy.jellyfinServerUrl}`"
+                      :disabled="connectionBusy[slot]"
+                      required
+                    />
+                  </label>
+                  <label class="bridge-field">
+                    {{ copy.jellyfinUsername }}
+                    <input
+                      v-model="forms[slot].username"
+                      class="tool-input"
+                      type="text"
+                      autocomplete="username"
+                      :aria-label="`${slotLabel(slot)} Jellyfin ${copy.jellyfinUsername}`"
+                      :disabled="connectionBusy[slot]"
+                      required
+                    />
+                  </label>
+                </template>
+                <label v-else class="bridge-field">
+                  {{ copy.email }}
+                  <input
+                    v-model="forms[slot].email"
+                    class="tool-input"
+                    type="email"
+                    autocomplete="username"
+                    placeholder="you@example.com"
+                    :aria-label="`${slotLabel(slot)} ${serviceName(slot)} ${copy.email}`"
+                    :disabled="connectionBusy[slot]"
+                    required
+                  />
+                </label>
+                <label class="bridge-field">
+                  {{ copy.password }}
+                  <input
+                    v-model="forms[slot].password"
+                    class="tool-input"
+                    type="password"
+                    autocomplete="current-password"
+                    :aria-label="`${slotLabel(slot)} ${serviceName(slot)} ${copy.password}`"
+                    :disabled="connectionBusy[slot]"
+                    required
+                  />
+                </label>
+                <button
+                  type="submit"
+                  class="tool-btn"
+                  :aria-label="`${copy.connect} ${serviceName(slot)} ${slotLabel(slot)}`"
+                  :disabled="connectionBusy[slot]"
+                >
+                  {{ connectionBusy[slot] ? copy.connecting : `${copy.connect} ${serviceName(slot)}` }}
+                </button>
+              </form>
+            </component>
+          </template>
         </section>
+      </div>
 
-        <div class="bridge-actions">
-          <button type="button" class="primary-button" :disabled="!canSync" @click="runSync">
-            <span v-if="actionBusy === 'sync'" class="spinner" aria-hidden="true"></span>
-            {{ actionBusy === 'sync' ? copy.syncing : (props.migrationMode ? copy.sync : `${copy.sync}: ${routeName}`) }}
-          </button>
-          <button type="button" class="secondary-button" :disabled="!canPreview" @click="buildPreview">
-            <span v-if="actionBusy === 'preview'" class="spinner" aria-hidden="true"></span>
-            {{ actionBusy === 'preview' ? copy.previewing : copy.preview }}
-          </button>
-          <button v-if="preview || addonPreview" type="button" class="text-button" :disabled="Boolean(actionBusy)" @click="clearPreview">{{ copy.reset }}</button>
+      <p v-if="sameService" class="tool-hint"><strong>{{ routeName }}:</strong> {{ copy.sameService }}</p>
+      <p v-if="connections.source && connections.destination && !endpointValidation.valid" class="bridge-error" role="alert">
+        {{ endpointValidation.message }}
+      </p>
+      <p v-if="globalError && !syncViewOpen" class="bridge-error" role="alert">
+        <CircleAlert :size="18" aria-hidden="true" /> {{ globalError }}
+      </p>
+
+      <fieldset class="scope-options">
+        <legend>{{ copy.scopes }}</legend>
+        <div class="scope-grid">
+          <label v-for="scope in (['history', 'progress', 'library'] as const)" :key="scope">
+            <input
+              type="checkbox"
+              :checked="effectiveScopes[scope]"
+              :disabled="routeLocked || !routeScopeSupport[scope]"
+              @change="toggleScope(scope)"
+            />
+            <span>
+              <strong>{{ copy[scope] }}</strong>
+              <span class="tool-hint">{{ routeScopeSupport[scope]
+                ? copy[`${scope}Help` as keyof typeof copy]
+                : `${copy.unsupported} ${serviceName('destination')}` }}</span>
+            </span>
+          </label>
+          <label v-if="enableAddonMigration">
+            <input
+              v-model="addonMigrationSelected"
+              type="checkbox"
+              :disabled="routeLocked || !addonScopeSupported"
+              @change="clearPreview"
+            />
+            <span><strong>{{ copy.addons }}</strong><span class="tool-hint">{{ copy.addonsHelp }}</span></span>
+          </label>
+        </div>
+        <p v-if="enableAddonMigration" class="tool-hint addon-warning">{{ copy.addonPrivacy }}</p>
+      </fieldset>
+
+      <details class="tool-hint transfer-help">
+        <summary>{{ copy.syncDetails }}</summary>
+        <p>{{ copy.caveat }}</p>
+      </details>
+
+      <div class="tool-group bridge-actions">
+        <span v-if="!connections.source || !connections.destination" class="tool-hint">{{ copy.missingConnections }}</span>
+        <span v-else-if="!enabledMigrationScopeCount" class="tool-hint" role="status">{{ copy.missingScope }}</span>
+        <button v-if="preview || addonPreview" type="button" class="tool-btn tool-btn--quiet" :disabled="Boolean(actionBusy)" @click="clearPreview">
+          {{ copy.reset }}
+        </button>
+        <button type="button" class="tool-btn" :disabled="!canPreview" @click="buildPreview">
+          <LoaderCircle v-if="actionBusy === 'preview'" class="spinning" aria-hidden="true" />
+          <Eye v-else aria-hidden="true" />
+          {{ actionBusy === 'preview' ? copy.previewing : copy.preview }}
+        </button>
+        <button ref="syncAction" type="button" class="tool-btn tool-btn--primary" :disabled="!canSync" @click="runSync">
+          {{ actionBusy === 'sync' ? copy.syncing : (migrationMode ? copy.sync : `${copy.sync}: ${routeName}`) }}
+        </button>
+      </div>
+
+      <section v-if="preview || addonPreview" class="tool-panel tool-stack preview" :aria-label="copy.previewTitle">
+        <div class="tool-group bridge-row">
+          <component :is="sectionHeading" ref="previewHeading" tabindex="-1">{{ copy.previewTitle }}</component>
+          <span class="tool-hint">{{ changeSummary(transferCount + (addonPreview?.additions.length || 0)) }}</span>
         </div>
 
-        <section v-if="preview" class="preview-panel" aria-labelledby="preview-title">
-          <div class="preview-heading">
-            <div><span class="eyebrow">{{ routeName }}</span><h3 id="preview-title">{{ copy.previewTitle }}</h3></div>
-            <span class="preview-total">{{ transferCount }} changes</span>
-          </div>
-          <div class="stats-grid">
+        <template v-if="preview">
+          <div class="bridge-stats">
             <div><strong>{{ preview.stats.source }}</strong><span>{{ copy.sourceItems }}</span></div>
             <div><strong>{{ preview.stats.add }}</strong><span>{{ copy.add }}</span></div>
             <div><strong>{{ preview.stats.update }}</strong><span>{{ copy.update }}</span></div>
@@ -1818,21 +1738,47 @@ onBeforeUnmount(() => {
             <div><strong>{{ warningIssueCount }}</strong><span>{{ copy.warnings }}</span></div>
           </div>
 
-          <div class="preview-table-wrap">
-            <table>
-              <caption class="sr-only">{{ copy.previewTitle }}: {{ routeName }}</caption>
-              <thead><tr><th>{{ copy.scope }}</th><th>{{ copy.titleCol }}</th><th>{{ copy.outcome }}</th><th>{{ copy.detail }}</th></tr></thead>
+          <div v-if="preview.rows.length" class="tool-group bridge-row">
+            <select v-model="previewFilter" class="tool-input row-filter" :aria-label="copy.showRows" @change="previewPage = 1">
+              <option value="all">{{ copy.allItems }}</option>
+              <option value="changes">{{ copy.onlyChanges }}</option>
+              <option value="skipped">{{ copy.skipped }}</option>
+              <option value="present">{{ copy.present }}</option>
+            </select>
+            <div v-if="previewPages > 1" class="tool-group">
+              <button type="button" class="tool-btn tool-btn--sm" :disabled="previewPage <= 1" @click="previewPage--">{{ copy.previous }}</button>
+              <span class="tool-hint" role="status">{{ copy.page }} {{ previewPage }} / {{ previewPages }}</span>
+              <button type="button" class="tool-btn tool-btn--sm" :disabled="previewPage >= previewPages" @click="previewPage++">{{ copy.next }}</button>
+            </div>
+          </div>
+          <div
+            v-if="previewRows.length"
+            :key="`${previewFilter}-${previewPage}`"
+            class="preview-scroll"
+            role="region"
+            :aria-label="`${copy.previewTitle} · ${copy.page} ${previewPage}`"
+            tabindex="0"
+          >
+            <table role="table" class="preview-table" :aria-label="`${copy.previewTitle}: ${routeName}`">
+              <thead>
+                <tr>
+                  <th scope="col">{{ copy.titleCol }}</th>
+                  <th scope="col">{{ copy.scope }}</th>
+                  <th scope="col">{{ copy.outcome }}</th>
+                  <th scope="col">{{ copy.detail }}</th>
+                </tr>
+              </thead>
               <tbody>
                 <tr v-for="row in previewRows" :key="row.id">
-                  <td><span class="scope-chip">{{ formatScope(row.scope) }}</span></td>
+                  <th scope="row">
+                    {{ row.title }}
+                    <span v-if="row.episodeLabel" class="tool-hint">{{ row.episodeLabel }}</span>
+                  </th>
+                  <td class="tool-hint">{{ formatScope(row.scope) }}</td>
+                  <td><span :class="['outcome', `outcome-${row.outcome}`]">{{ row.outcomeLabel }}</span></td>
                   <td>
-                    <strong>{{ row.title }}</strong>
-                    <small v-if="row.episodeLabel" class="preview-episode">{{ row.episodeLabel }}</small>
-                  </td>
-                  <td><span :class="['outcome-chip', outcomeClass(row.outcome)]">{{ row.outcomeLabel }}</span></td>
-                  <td class="detail-cell">
-                    <span>{{ row.detail }}</span>
-                    <details v-if="row.diagnostics.length" class="mapping-diagnostics">
+                    <span v-if="row.detail !== row.outcomeLabel">{{ row.detail }}</span>
+                    <details v-if="row.diagnostics.length" class="diagnostics">
                       <summary>{{ copy.troubleshooting }}</summary>
                       <dl>
                         <template v-for="diagnostic in row.diagnostics" :key="diagnostic.key">
@@ -1846,966 +1792,313 @@ onBeforeUnmount(() => {
               </tbody>
             </table>
           </div>
-          <div v-if="previewPages > 1" class="pagination">
-            <button type="button" :disabled="previewPage <= 1" @click="previewPage--">{{ copy.previous }}</button>
-            <span>{{ copy.page }} {{ previewPage }} / {{ previewPages }}</span>
-            <button type="button" :disabled="previewPage >= previewPages" @click="previewPage++">{{ copy.next }}</button>
-          </div>
-          <p v-if="transferCount === 0" class="empty-state">{{ copy.noChanges }}</p>
-        </section>
+          <p v-else-if="preview.rows.length" class="tool-hint" role="status">{{ copy.noMatches }}</p>
+        </template>
 
-        <section
-          v-if="addonPreview"
-          class="preview-panel addon-preview-panel"
-          aria-labelledby="addon-preview-title"
-        >
-          <div class="preview-heading">
-            <div>
-              <span class="eyebrow">{{ routeName }}</span>
-              <h3 id="addon-preview-title">{{ copy.addonPreviewTitle }}</h3>
-            </div>
-            <span class="preview-total">{{ addonPreview.additions.length }} {{ copy.addonsUnit }}</span>
-          </div>
-          <div class="stats-grid addon-stats-grid">
+        <template v-if="addonPreview">
+          <h3>{{ copy.addonPreviewTitle }}</h3>
+          <div class="bridge-stats">
             <div><strong>{{ addonPreview.sourceCount }}</strong><span>{{ copy.addonSource }}</span></div>
             <div><strong>{{ addonPreview.additions.length }}</strong><span>{{ copy.addonNew }}</span></div>
             <div><strong>{{ addonPreview.destinationCount }}</strong><span>{{ copy.addonKept }}</span></div>
             <div><strong>{{ addonPreview.skipped.length }}</strong><span>{{ copy.addonSkipped }}</span></div>
           </div>
-          <ul v-if="addonPreview.additions.length" class="addon-preview-list">
-            <li v-for="(addon, index) in addonPreview.additions" :key="`${addon.name}-${index}`">{{ addon.name }}</li>
+          <ul v-if="addonPreview.additions.length" class="tool-group">
+            <li v-for="(addon, index) in addonPreview.additions" :key="index" class="outcome outcome-add">{{ addon.name }}</li>
           </ul>
-          <p v-else class="empty-state">{{ copy.noChanges }}</p>
-        </section>
+        </template>
+        <p v-if="!transferCount && !addonPreview?.additions.length" class="tool-hint">{{ copy.noChanges }}</p>
+      </section>
 
-        <section
-          v-if="providerIssues.length || extraMigrationIssues.length"
-          class="issues-panel"
-          aria-labelledby="issues-title"
-        >
-          <h3 id="issues-title">{{ copy.providerNotes }}</h3>
-          <ul>
-            <li
-              v-for="({ issue, mediaLabel, previewRow }, index) in previewIssueDetails"
-              :key="`${issue.scope}-${issue.status}-${index}`"
-            >
-              <span :class="['issue-status', `issue-${issue.status}`]">{{ issue.status }}</span>
-              <div class="issue-detail-content">
-                <div class="issue-detail-heading">
-                  <strong v-if="mediaLabel">{{ mediaLabel }}</strong>
-                  <span>{{ formatScope(issue.scope) }}</span>
-                </div>
-                <p>{{ issue.reason }}</p>
-                <details v-if="previewRow?.diagnostics.length" class="mapping-diagnostics">
-                  <summary>{{ copy.troubleshooting }}</summary>
-                  <dl>
-                    <template v-for="diagnostic in previewRow.diagnostics" :key="diagnostic.key">
-                      <dt>{{ diagnosticLabel(diagnostic.key) }}</dt>
-                      <dd>{{ diagnostic.value }}</dd>
-                    </template>
-                  </dl>
-                </details>
-              </div>
-            </li>
-            <li v-for="(issue, index) in extraMigrationIssues" :key="`extra-${issue.label}-${index}`">
-              <span :class="['issue-status', `issue-${issue.status}`]">{{ issue.label }}</span>
-              <div class="issue-detail-content">
-                <div v-if="issue.itemLabel" class="issue-detail-heading">
-                  <strong>{{ issue.itemLabel }}</strong>
-                </div>
-                <p>{{ issue.reason }}</p>
-              </div>
-            </li>
-          </ul>
-        </section>
+      <section v-if="syncResult" class="tool-panel tool-group">
+        <CircleAlert v-if="syncHasWarnings" class="bridge-warning" :size="20" aria-hidden="true" />
+        <CircleCheck v-else class="connected" :size="20" aria-hidden="true" />
+        <div>
+          <component :is="sectionHeading">{{ syncHasWarnings ? copy.resultWarnings : copy.result }}</component>
+          <p class="tool-hint">{{ resultCounts }}</p>
+        </div>
+      </section>
 
-        <section
-          v-if="syncResult"
-          :class="['result-panel', { 'has-warnings': syncHasWarnings }]"
-          aria-labelledby="result-title"
-        >
-          <span class="result-check" aria-hidden="true">{{ syncHasWarnings ? '!' : '✓' }}</span>
-          <div>
-            <h3 id="result-title">{{ syncHasWarnings ? copy.resultWarnings : copy.result }}</h3>
-            <p>
-              {{ syncResult.written.history }} {{ copy.historyUnit }} ·
-              {{ syncResult.written.progress }} {{ copy.progressUnit }} ·
-              {{ syncResult.written.library }} {{ copy.savedTitlesUnit }}<template v-if="props.enableAddonMigration"> ·
-              {{ addonResult?.written || 0 }} {{ copy.addonsUnit }}</template>
-            </p>
-          </div>
-        </section>
+      <section v-if="providerIssues.length || extraMigrationIssues.length" class="tool-panel tool-stack">
+        <component :is="sectionHeading">{{ copy.providerNotes }}</component>
+        <ul class="bridge-notes">
+          <li v-for="({ issue, mediaLabel, previewRow }, index) in previewIssueDetails" :key="index">
+            <strong v-if="mediaLabel">{{ mediaLabel }}</strong>
+            <div class="tool-hint">{{ formatScope(issue.scope) }} · {{ issue.status }}</div>
+            <p>{{ issue.reason }}</p>
+            <details v-if="previewRow?.diagnostics.length" class="diagnostics">
+              <summary>{{ copy.troubleshooting }}</summary>
+              <dl>
+                <template v-for="diagnostic in previewRow.diagnostics" :key="diagnostic.key">
+                  <dt>{{ diagnosticLabel(diagnostic.key) }}</dt>
+                  <dd>{{ diagnostic.value }}</dd>
+                </template>
+              </dl>
+            </details>
+          </li>
+          <li v-for="(issue, index) in extraMigrationIssues" :key="`extra-${index}`">
+            <strong v-if="issue.itemLabel">{{ issue.itemLabel }}</strong>
+            <div class="tool-hint">{{ issue.label }} · {{ issue.status }}</div>
+            <p>{{ issue.reason }}</p>
+          </li>
+        </ul>
+      </section>
 
-        <details v-if="activity.length" class="activity-panel" :open="Boolean(actionBusy)">
-          <summary>{{ copy.activity }} <span>{{ activity.length }}</span></summary>
-          <div class="activity-toolbar">
-            <button
-              type="button"
-              :class="['activity-copy-button', `is-${activityCopyStatus}`]"
-              @click="copyActivityLogs"
-            >
-              {{
-                activityCopyStatus === 'copied'
-                  ? copy.activityCopied
-                  : activityCopyStatus === 'failed'
-                    ? copy.activityCopyFailed
-                    : copy.copyActivity
-              }}
-            </button>
-          </div>
-          <pre>{{ activity.join('\n') }}</pre>
-        </details>
-
-        <p class="sr-only" aria-live="polite">{{ statusMessage }}</p>
-      </div>
-    </section>
+      <details v-if="activity.length" class="bridge-activity" :open="Boolean(actionBusy)">
+        <summary>{{ copy.activity }} ({{ activity.length }})</summary>
+        <button type="button" class="tool-btn tool-btn--sm activity-copy-button" @click="copyActivityLogs">
+          <Copy aria-hidden="true" />
+          <span aria-live="polite">{{ activityCopyStatus === 'copied' ? copy.activityCopied
+            : activityCopyStatus === 'failed' ? copy.activityCopyFailed : copy.copyActivity }}</span>
+        </button>
+        <pre tabindex="0">{{ activity.join('\n') }}</pre>
+      </details>
+      <p class="sr-only" aria-live="polite">{{ statusMessage }}</p>
+    </div>
 
     <Teleport to="body">
-      <div
-        v-if="syncViewOpen"
+      <dialog
+        v-if="syncViewOpen && activeEditor"
         ref="syncView"
-        class="sync-run-screen"
-        role="dialog"
-        aria-modal="true"
+        class="wiki-tool not-prose tool-panel sync-dialog"
         aria-labelledby="sync-run-title"
-        tabindex="-1"
-        @keydown.esc="closeSyncView"
+        @cancel.prevent="closeSyncView"
       >
-        <header class="sync-run-header">
-          <span class="bridge-brand">
-            <img :src="withBase('/tools_icon_coloured.webp')" class="bridge-logo" alt="" aria-hidden="true" />
-            <span>{{ copy.title }}</span>
-          </span>
-          <span class="route-badge">{{ routeName }}</span>
-          <button
-            v-if="actionBusy !== 'sync'"
-            type="button"
-            class="sync-run-close"
-            @click="closeSyncView"
-          >
-            {{ copy.backToBridge }}
-          </button>
-        </header>
-
-        <main class="sync-run-main">
-          <div v-if="actionBusy === 'sync'" class="sync-run-state" aria-live="polite">
-            <span class="sync-run-spinner" aria-hidden="true"></span>
-            <span class="eyebrow">{{ copy.sync }}</span>
-            <h2 id="sync-run-title">{{ statusMessage }}</h2>
-            <p>{{ copy.keepOpen }}</p>
-            <div class="sync-run-activity">
-              <span class="sync-run-pulse" aria-hidden="true"></span>
-              <span>{{ latestActivity }}</span>
-            </div>
+        <div class="tool-stack">
+          <div class="tool-group">
+            <LoaderCircle v-if="actionBusy === 'sync'" class="spinning" aria-hidden="true" />
+            <CircleX v-else-if="!syncResult" class="bridge-failure" aria-hidden="true" />
+            <CircleAlert v-else-if="syncHasWarnings" class="bridge-warning" aria-hidden="true" />
+            <CircleCheck v-else class="connected" aria-hidden="true" />
+            <span class="tool-muted">{{ routeName }}</span>
           </div>
 
-          <div v-else-if="syncResult" class="sync-run-state sync-run-finished" aria-live="polite">
-            <span :class="['sync-run-check', { 'has-warnings': syncHasWarnings }]" aria-hidden="true">
-              ✓
-              <span v-if="syncHasWarnings" class="sync-run-note-badge">i</span>
-            </span>
-            <span class="eyebrow">{{ routeName }}</span>
-            <h2 id="sync-run-title">{{ statusMessage }}</h2>
-            <p class="sync-run-counts">
-              {{ syncResult.written.history }} {{ copy.historyUnit }} ·
-              {{ syncResult.written.progress }} {{ copy.progressUnit }} ·
-              {{ syncResult.written.library }} {{ copy.savedTitlesUnit }}<template v-if="props.enableAddonMigration"> ·
-              {{ addonResult?.written || 0 }} {{ copy.addonsUnit }}</template>
-            </p>
-            <section
-              v-if="syncHasNotes"
-              class="sync-run-notes"
-              aria-labelledby="sync-run-notes-title"
-            >
-              <div class="sync-run-notes-heading">
-                <div>
-                  <h3 id="sync-run-notes-title">{{ copy.syncNotes }}</h3>
-                  <p>{{ copy.syncNotesIntro }}</p>
-                </div>
-                <span class="sync-run-notes-count">
-                  {{ syncNoteCount }} {{ syncNoteCount === 1 ? copy.note : copy.notes }}
-                </span>
+          <h2 id="sync-run-title" aria-live="polite">{{ statusMessage }}</h2>
+          <template v-if="actionBusy === 'sync'">
+            <p>{{ copy.keepOpen }}</p>
+            <p class="tool-hint">{{ latestActivity }}</p>
+          </template>
+          <template v-else-if="syncResult">
+            <p>{{ resultCounts }}</p>
+            <section v-if="syncHasNotes" class="tool-stack">
+              <div class="tool-group bridge-row">
+                <h3>{{ copy.syncNotes }}</h3>
+                <span class="tool-hint">{{ syncNoteCount }} {{ syncNoteCount === 1 ? copy.note : copy.notes }}</span>
               </div>
-              <ul class="sync-run-note-list">
-                <li
-                  v-for="(issue, index) in finishedIssueGroups"
-                  :key="`${issue.scope}-${issue.status}-${index}`"
-                >
-                  <span class="sync-run-note-scope">{{ formatScope(issue.scope) }}</span>
-                  <div>
-                    <p>{{ issue.reason }}</p>
-                    <small v-if="issue.mediaLabels.length">
-                      {{ issue.mediaLabels.join(' · ') }}<template v-if="issue.count > issue.mediaLabels.length"> · +{{ issue.count - issue.mediaLabels.length }} {{ copy.moreAffected }}</template>
-                    </small>
-                  </div>
-                  <span v-if="issue.count > 1" class="sync-run-note-repeat">×{{ issue.count }}</span>
+              <p class="tool-hint">{{ copy.syncNotesIntro }}</p>
+              <ul class="bridge-notes">
+                <li v-for="(issue, index) in finishedIssueGroups" :key="index">
+                  <strong>{{ formatScope(issue.scope) }}<template v-if="issue.count > 1"> × {{ issue.count }}</template></strong>
+                  <p>{{ issue.reason }}</p>
+                  <p v-if="issue.mediaLabels.length" class="tool-hint">
+                    {{ issue.mediaLabels.join(' · ') }}<template v-if="issue.count > issue.mediaLabels.length"> · +{{ issue.count - issue.mediaLabels.length }} {{ copy.moreAffected }}</template>
+                  </p>
                 </li>
-                <li
-                  v-for="(issue, index) in extraMigrationIssues"
-                  :key="`extra-${issue.label}-${index}`"
-                >
-                  <span class="sync-run-note-scope">{{ issue.label }}</span>
-                  <div>
-                    <p>{{ issue.reason }}</p>
-                    <small v-if="issue.itemLabel">{{ issue.itemLabel }}</small>
-                  </div>
+                <li v-for="(issue, index) in extraMigrationIssues" :key="`extra-${index}`">
+                  <strong>{{ issue.label }}</strong>
+                  <p>{{ issue.reason }}</p>
+                  <p v-if="issue.itemLabel" class="tool-hint">{{ issue.itemLabel }}</p>
                 </li>
               </ul>
             </section>
-            <div class="sync-support-card">
-              <p>{{ copy.supportMessage }}</p>
-              <div class="sync-support-actions">
-                <a
-                  class="sync-support-button"
-                  href="https://github.com/haaihond/Nuvio-Wiki"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 2.8 5.7 6.3.9-4.6 4.4 1.1 6.3-5.6-3-5.6 3 1.1-6.3-4.6-4.4 6.3-.9L12 2.8Z" /></svg>
-                  {{ copy.supportStarButton }}
+            <div class="bridge-support">
+              <p class="tool-hint">{{ copy.supportMessage }}</p>
+              <div class="tool-group">
+                <a class="tool-btn tool-btn--sm" href="https://github.com/haaihond/Nuvio-Wiki" target="_blank" rel="noopener noreferrer">
+                  <Star aria-hidden="true" /> {{ copy.supportStarButton }}
                 </a>
-                <a
-                  class="sync-support-button"
-                  href="https://ko-fi.com/haaihond"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <span aria-hidden="true">☕</span>
-                  {{ copy.supportButton }}
+                <a class="tool-btn tool-btn--sm" href="https://ko-fi.com/haaihond" target="_blank" rel="noopener noreferrer">
+                  <Coffee aria-hidden="true" /> {{ copy.supportButton }}
                 </a>
               </div>
             </div>
-          </div>
+          </template>
+          <p v-else role="alert" class="bridge-failure">{{ globalError }}</p>
 
-          <div v-else class="sync-run-state sync-run-failed" role="alert">
-            <span class="sync-run-check is-error" aria-hidden="true">!</span>
-            <span class="eyebrow">{{ routeName }}</span>
-            <h2 id="sync-run-title">{{ copy.syncFailed }}</h2>
-            <p>{{ globalError }}</p>
-          </div>
-        </main>
-      </div>
+          <button v-if="actionBusy !== 'sync'" type="button" class="tool-btn tool-btn--primary" @click="closeSyncView">
+            {{ copy.backToBridge }}
+          </button>
+        </div>
+      </dialog>
     </Teleport>
   </div>
 </template>
-
 <style scoped>
-.bridge-wrapper {
-  --bridge-radius: 14px;
-  --bridge-radius-sm: 10px;
-  --bridge-shadow: 0 16px 40px rgb(0 0 0 / 8%);
-  margin: 0;
+.bridge {
+  container: bridge / inline-size;
+  --bridge-pad: clamp(16px, 3cqi, 24px);
 }
-
-.bridge-tip { margin-bottom: 18px; }
-
-.sync-bridge {
-  overflow: hidden;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: var(--bridge-radius);
-  background: var(--vp-c-bg);
-  box-shadow: var(--bridge-shadow);
-}
-
-.sync-bridge.is-standalone {
-  overflow: visible;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.sync-bridge.is-standalone .bridge-body { padding: 0; }
-
-.bridge-header {
-  width: 100%;
+.bridge-embedded { margin-block: 24px; }
+.bridge strong { font-weight: 600; }
+.bridge :is(h2, h5) { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -0.02em; }
+.bridge .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.bridge :is(summary, .file-picker) { cursor: pointer; }
+.bridge summary { color: var(--color-fd-primary); font-size: 13px; font-weight: 500; }
+.bridge summary + * { margin-top: 10px; }
+.bridge :is(ul, dl, dd), .sync-dialog ul { margin: 0; padding: 0; list-style: none; }
+.bridge-toggle {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  min-height: 66px;
-  padding: 16px 20px;
-  border: 0;
-  background: var(--vp-c-bg-soft);
-  color: var(--vp-c-text-1);
-  text-align: left;
-  cursor: pointer;
-}
-
-.bridge-brand, .header-meta, .endpoint-heading, .connection-summary, .section-heading,
-.preview-heading, .result-panel, .security-line { display: flex; align-items: center; }
-.bridge-brand { gap: 12px; font-size: 16px; font-weight: 700; }
-.bridge-logo { width: 34px; height: 34px; object-fit: contain; }
-.header-meta { gap: 12px; min-width: 0; }
-.secure-note { max-width: 410px; color: var(--vp-c-text-2); font-size: 12px; }
-.header-arrow { width: 20px; fill: none; stroke: currentColor; stroke-width: 2; transition: transform .2s ease; }
-.header-arrow.rotated { transform: rotate(180deg); }
-
-.bridge-body { padding: 30px; }
-.bridge-intro { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; margin-bottom: 22px; }
-.bridge-intro h3, .preview-heading h3, .issues-panel h3, .result-panel h3 { margin: 0; color: var(--vp-c-text-1); }
-.bridge-intro p { max-width: 760px; margin: 4px 0 0; color: var(--vp-c-text-2); line-height: 1.6; }
-.route-badge, .preview-total {
-  flex: none;
-  padding: 7px 10px;
-  border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 35%, var(--vp-c-divider));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--vp-c-brand-soft) 75%, transparent);
-  color: var(--vp-c-brand-1);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.error-panel {
-  display: flex;
   gap: 12px;
-  margin-bottom: 18px;
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--vp-c-danger-1) 45%, var(--vp-c-divider));
-  border-radius: var(--bridge-radius-sm);
-  background: var(--vp-c-danger-soft);
-  color: var(--vp-c-text-1);
-}
-.error-panel p { margin: 3px 0 0; color: var(--vp-c-text-2); }
-.error-mark { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--vp-c-danger-1); color: white; font-weight: 800; }
-
-.route-builder {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 20px;
-}
-.endpoint-card, .scope-panel, .preview-panel, .issues-panel, .activity-panel {
-  border: 1px solid var(--vp-c-divider);
-  border-radius: var(--bridge-radius);
-  background: var(--vp-c-bg);
-}
-.endpoint-card {
-  min-width: 0;
-  padding: 22px;
-  border-radius: 12px;
-  background: var(--tool-surface-alt, var(--vp-c-bg-alt));
-}
-.endpoint-heading { gap: 11px; min-height: 38px; }
-.endpoint-heading > div, .section-heading > div { display: flex; flex-direction: column; min-width: 0; }
-.endpoint-heading strong, .section-heading strong { color: var(--vp-c-text-1); font-weight: 600; }
-.eyebrow { color: var(--vp-c-text-3); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
-.step-number { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--vp-c-brand-soft); color: var(--vp-c-brand-1); font-size: 12px; font-weight: 600; }
-.connected-badge { margin-left: auto; color: var(--vp-c-green-1); font-size: 11px; font-weight: 600; }
-
-.service-picker { display: block; margin: 20px 0; }
-.service-select-shell {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  height: 52px;
-  padding: 0 14px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 10px;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-1);
-  cursor: pointer;
-}
-.service-select-shell:focus-within {
-  border-color: var(--vp-c-brand-1);
-  box-shadow: inset 0 0 0 1px var(--vp-c-brand-1);
-}
-.service-logo, .service-avatar { flex: none; object-fit: contain; }
-.service-logo { width: 28px; height: 28px; }
-.service-avatar { width: 36px; height: 36px; }
-.service-select-shell select {
-  min-width: 0;
-  height: 100%;
-  flex: 1;
-  appearance: none;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--vp-c-text-1);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.service-select-shell select:disabled { cursor: not-allowed; }
-.service-select-shell svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 2; pointer-events: none; }
-.fixed-service {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-height: 52px;
-  margin: 20px 0;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--vp-c-divider);
-  color: var(--vp-c-text-1);
-}
-.fixed-service strong { font-size: 13px; font-weight: 600; }
-.sync-bridge.is-migration .endpoint-card { background: var(--vp-c-bg); }
-.sync-bridge.is-migration .scope-panel { background: var(--tool-surface-alt, var(--vp-c-bg-alt)); }
-.sync-bridge.is-migration .scope-option { background: var(--vp-c-bg); }
-.provider-access-note {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin: -8px 0 16px;
-  padding: 10px 12px;
-  border: 1px solid var(--vp-c-brand-soft);
-  border-radius: 8px;
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-text-2);
-  font-size: 12px;
-  line-height: 1.5;
-}
-.provider-access-note p { margin: 0; }
-.simkl-upgrade-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  min-height: 36px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.simkl-upgrade-button:hover { color: var(--vp-c-white); text-decoration: none; }
-
-.connect-area { display: flex; flex-direction: column; gap: 14px; }
-.connect-area p { margin: 0; color: var(--vp-c-text-2); font-size: 13px; line-height: 1.55; }
-.trakt-export-import {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--vp-c-divider);
-}
-.trakt-export-link {
-  color: var(--vp-c-brand-1);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.trakt-export-link:hover {
-  color: var(--vp-c-brand-2, var(--vp-c-brand-1));
-}
-.file-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  overflow: hidden;
-  align-self: flex-start;
-  cursor: pointer;
-}
-.file-button input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
-}
-.device-link { display: inline-flex; align-items: center; min-height: 36px; color: var(--vp-c-brand-1); font-size: 12px; font-weight: 600; }
-.password-fallback { color: var(--vp-c-text-3); font-size: 11px; }
-.password-fallback summary { cursor: pointer; }
-.password-fallback .credential-form { margin-top: 9px; }
-.credential-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.credential-form .connect-button { grid-column: 1 / -1; }
-.credential-form .server-url-field { grid-column: 1 / -1; }
-.field-block { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; color: var(--vp-c-text-2); font-size: 12px; font-weight: 500; }
-.field-block input, .field-block select {
-  width: 100%;
-  height: 42px;
-  padding: 0 12px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-1);
-  font: inherit;
-  font-size: 13px;
-}
-.connection-summary { gap: 10px; padding: 11px; border: 1px solid var(--vp-c-divider); border-radius: 10px; background: var(--vp-c-bg); }
-.account-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.account-copy strong, .account-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.account-copy strong { color: var(--vp-c-text-1); font-size: 12px; }
-.account-copy small { color: var(--vp-c-text-3); font-size: 10px; }
-
-.primary-button, .secondary-button, .text-button, .pagination button {
-  min-height: 42px;
-  border-radius: 8px;
-  font: inherit;
-  font-size: 13px;
+  padding-block: 16px;
+  font-size: 16px;
   font-weight: 600;
-  cursor: pointer;
 }
-.primary-button { border: 1px solid var(--vp-c-brand-1); background: var(--vp-c-brand-1); color: var(--vp-c-white); padding: 0 16px; }
-.secondary-button { border: 1px solid var(--vp-c-divider); background: var(--vp-c-bg); color: var(--vp-c-text-1); padding: 0 16px; }
-.text-button { min-height: 30px; padding: 0 8px; border: 0; background: transparent; color: var(--vp-c-brand-1); }
-button:disabled { opacity: .48; cursor: not-allowed; }
+.bridge-toggle svg:first-child { color: var(--color-fd-primary); }
+.bridge-toggle svg:last-child { margin-inline-start: auto; }
+.bridge-toggle[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.bridge-privacy, .bridge-error { display: flex; align-items: start; gap: 8px; }
+.bridge-privacy svg, .bridge-error svg { flex: none; margin-top: 2px; }
+.bridge-privacy strong { color: var(--color-fd-foreground); }
+.bridge-error, .bridge-failure { color: var(--tool-danger); }
+.bridge-warning { color: var(--tool-warning); }
+.connected { color: var(--tool-success); font-size: 13px; font-weight: 500; }
+.bridge-row { justify-content: space-between; }
 
-.same-service-note, .validation-note { margin: 12px 0 0; padding: 10px 12px; border-radius: 9px; font-size: 12px; line-height: 1.5; }
-.same-service-note { border: 1px solid var(--vp-c-divider); background: var(--vp-c-bg-alt); color: var(--vp-c-text-2); }
-.validation-note { border: 1px solid color-mix(in srgb, var(--vp-c-warning-1) 50%, var(--vp-c-divider)); background: var(--vp-c-warning-soft); color: var(--vp-c-text-1); }
-
-.scope-panel { margin-top: 24px; padding: 24px 26px; }
-.section-heading { gap: 12px; margin-bottom: 18px; }
-.scope-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.scope-grid--addons { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.scope-option { position: relative; display: flex; align-items: flex-start; gap: 11px; padding: 16px; border: 1px solid var(--vp-c-divider); border-radius: 10px; background: var(--vp-c-bg-alt); cursor: pointer; }
-.scope-option.is-unsupported { opacity: .48; cursor: not-allowed; }
-.scope-option input { position: absolute; opacity: 0; }
-.scope-option > span:last-child { display: flex; flex-direction: column; }
-.scope-option strong { color: var(--vp-c-text-1); font-size: 13px; font-weight: 600; }
-.scope-option small { margin-top: 3px; color: var(--vp-c-text-3); font-size: 11px; line-height: 1.45; }
-.check-box { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border: 1px solid var(--vp-c-divider); border-radius: 5px; color: transparent; }
-.check-box svg { width: 13px; fill: none; stroke: currentColor; stroke-width: 2; }
-.scope-option input:checked + .check-box { border-color: var(--vp-c-brand-1); background: var(--vp-c-brand-1); color: white; }
-.addon-privacy-note {
-  margin: 15px 0 0;
-  padding: 11px 13px;
-  border: 1px solid color-mix(in srgb, var(--vp-c-warning-1) 38%, var(--vp-c-divider));
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--vp-c-warning-soft) 55%, transparent);
-  color: var(--vp-c-text-2);
-  font-size: 11px;
-  line-height: 1.55;
-}
-.caveat-note { margin: 16px 0 0; color: var(--vp-c-text-3); font-size: 12px; line-height: 1.6; }
-
-.bridge-actions { display: flex; align-items: center; gap: 12px; margin-top: 24px; }
-.bridge-actions .primary-button { min-width: 190px; }
-.spinner { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -2px; animation: spin .7s linear infinite; }
-.security-line {
-  gap: 10px;
-  margin: 0 0 22px;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 28%, var(--vp-c-divider));
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--vp-c-brand-soft) 55%, transparent);
-  color: var(--vp-c-text-2);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.security-line svg { flex: none; width: 18px; fill: none; stroke: var(--vp-c-brand-1); stroke-width: 1.7; }
-
-.preview-panel { margin-top: 20px; padding: 18px; }
-.preview-heading { justify-content: space-between; gap: 14px; margin-bottom: 14px; }
-.stats-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
-.addon-stats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.stats-grid > div { display: flex; flex-direction: column; padding: 11px; border: 1px solid var(--vp-c-divider); border-radius: 9px; background: var(--vp-c-bg); }
-.stats-grid strong { color: var(--vp-c-text-1); font-size: 20px; line-height: 1; }
-.stats-grid span { margin-top: 5px; color: var(--vp-c-text-3); font-size: 9px; text-transform: uppercase; }
-.addon-preview-panel { margin-top: 14px; }
-.addon-preview-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin: 0;
+.bridge-route {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   padding: 0;
-  list-style: none;
 }
-.addon-preview-list li {
-  padding: 6px 9px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 999px;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-2);
-  font-size: 10px;
-}
-.preview-table-wrap { overflow: auto; max-height: 520px; border: 1px solid var(--vp-c-divider); border-radius: 10px; background: var(--vp-c-bg); }
-table { width: 100%; border-collapse: collapse; font-size: 11px; }
-th, td { padding: 10px 12px; border-bottom: 1px solid var(--vp-c-divider); text-align: left; vertical-align: top; }
-th { position: sticky; top: 0; z-index: 1; background: var(--vp-c-bg-alt); color: var(--vp-c-text-2); font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }
-td { color: var(--vp-c-text-2); }
-td strong { color: var(--vp-c-text-1); font-weight: 650; }
-.preview-episode { display: block; margin-top: 4px; color: var(--vp-c-text-3); font-size: 10px; line-height: 1.4; }
-.detail-cell { min-width: 220px; max-width: 380px; }
-.mapping-diagnostics { margin-top: 8px; }
-.mapping-diagnostics summary { width: fit-content; cursor: pointer; color: var(--vp-c-brand-1); font-size: 10px; font-weight: 650; }
-.mapping-diagnostics dl { display: grid; grid-template-columns: minmax(105px, auto) minmax(0, 1fr); gap: 5px 10px; margin: 9px 0 0; padding: 9px; border: 1px solid var(--vp-c-divider); border-radius: 8px; background: var(--vp-c-bg-alt); }
-.mapping-diagnostics dt { color: var(--vp-c-text-3); font-size: 9px; font-weight: 700; }
-.mapping-diagnostics dd { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--vp-c-text-2); font-family: var(--vp-font-family-mono); font-size: 9px; }
-.scope-chip, .outcome-chip, .issue-status { display: inline-flex; padding: 4px 7px; border-radius: 999px; font-size: 9px; font-weight: 750; white-space: nowrap; }
-.scope-chip { background: var(--vp-c-default-soft); color: var(--vp-c-text-2); }
-.outcome-add { background: var(--vp-c-green-soft); color: var(--vp-c-green-1); }
-.outcome-update { background: var(--vp-c-brand-soft); color: var(--vp-c-brand-1); }
-.outcome-already-present { background: var(--vp-c-default-soft); color: var(--vp-c-text-3); }
-.outcome-unresolved, .outcome-ambiguous { background: var(--vp-c-warning-soft); color: var(--vp-c-warning-1); }
-.pagination { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 12px; color: var(--vp-c-text-3); font-size: 10px; }
-.pagination button { min-height: 30px; padding: 0 10px; border: 1px solid var(--vp-c-divider); background: var(--vp-c-bg); color: var(--vp-c-text-2); }
-.empty-state { margin: 14px 0 0; color: var(--vp-c-text-2); font-size: 12px; }
-
-.issues-panel { margin-top: 16px; padding: 16px; }
-.issues-panel h3 { font-size: 13px; }
-.issues-panel ul { display: grid; gap: 8px; max-height: 520px; overflow: auto; margin: 12px 0 0; padding: 0; list-style: none; }
-.issues-panel li { display: flex; align-items: flex-start; gap: 9px; padding: 10px; border: 1px solid var(--vp-c-divider); border-radius: 9px; background: var(--vp-c-bg); color: var(--vp-c-text-2); font-size: 11px; line-height: 1.5; }
-.issue-status { background: var(--vp-c-warning-soft); color: var(--vp-c-warning-1); text-transform: uppercase; }
-.issue-warning, .issue-note { background: var(--vp-c-default-soft); color: var(--vp-c-text-2); }
-.issue-detail-content { min-width: 0; flex: 1; }
-.issue-detail-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 8px; margin-bottom: 3px; }
-.issue-detail-heading strong { overflow-wrap: anywhere; color: var(--vp-c-text-1); font-size: 11px; font-weight: 700; }
-.issue-detail-heading span { color: var(--vp-c-text-3); font-size: 9px; font-weight: 650; text-transform: uppercase; }
-.issue-detail-content > p { margin: 0; overflow-wrap: anywhere; }
-.issues-panel > p { margin: 9px 0 0; color: var(--vp-c-text-3); font-size: 10px; }
-
-.result-panel { gap: 13px; margin-top: 16px; padding: 16px; border: 1px solid color-mix(in srgb, var(--vp-c-green-1) 40%, var(--vp-c-divider)); border-radius: var(--bridge-radius); background: var(--vp-c-green-soft); }
-.result-check { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--vp-c-green-1); color: white; font-weight: 800; }
-.result-panel.has-warnings { border-color: color-mix(in srgb, var(--vp-c-warning-1) 45%, var(--vp-c-divider)); background: var(--vp-c-warning-soft); }
-.result-panel.has-warnings .result-check { background: var(--vp-c-warning-1); }
-.result-panel h3 { font-size: 14px; }
-.result-panel p { margin: 3px 0 0; color: var(--vp-c-text-2); font-size: 11px; }
-
-.activity-panel { margin-top: 16px; overflow: hidden; background: #0d0f14; }
-.activity-panel summary { padding: 12px 14px; color: #d9dce5; font-size: 11px; font-weight: 700; cursor: pointer; }
-.activity-panel summary span { margin-left: 5px; color: #858b9b; }
-.activity-toolbar { display: flex; justify-content: flex-end; padding: 8px 10px; border-top: 1px solid #252936; background: #090b0f; }
-.activity-copy-button { min-height: 28px; padding: 4px 9px; border: 1px solid #343948; border-radius: 7px; background: #171a22; color: #c7ccd8; font-size: 10px; font-weight: 700; cursor: pointer; }
-.activity-copy-button:hover { border-color: #596176; color: #fff; }
-.activity-copy-button.is-copied { border-color: color-mix(in srgb, var(--vp-c-green-1) 60%, #343948); color: var(--vp-c-green-1); }
-.activity-copy-button.is-failed { border-color: color-mix(in srgb, var(--vp-c-danger-1) 60%, #343948); color: var(--vp-c-danger-1); }
-.activity-panel pre { max-height: 260px; overflow: auto; margin: 0; padding: 13px 14px; border-top: 1px solid #252936; background: #090b0f; color: #aeb5c6; font: 10px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
-
-.sync-run-screen {
-  --bridge-radius: 14px;
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  min-height: 100vh;
-  min-height: 100dvh;
-  overflow: auto;
-  background:
-    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--vp-c-brand-soft) 70%, transparent) 0, transparent 42%),
-    var(--vp-c-bg);
-  color: var(--vp-c-text-1);
-  outline: none;
-}
-
-.sync-run-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 20px;
-  min-height: 76px;
-  padding: 14px 28px;
-  border-bottom: 1px solid var(--vp-c-divider);
-  background: color-mix(in srgb, var(--vp-c-bg) 88%, transparent);
-  backdrop-filter: blur(14px);
-}
-
-.sync-run-header .route-badge { grid-column: 2; }
-.sync-run-close {
-  grid-column: 3;
-  justify-self: end;
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-1);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.sync-run-main {
-  display: flex;
-  min-height: 0;
-  align-items: center;
-  justify-content: center;
-  padding: 44px 24px 64px;
-}
-
-.sync-run-state {
-  display: flex;
-  width: min(760px, 100%);
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
-.sync-run-state h2 {
-  max-width: 680px;
-  margin: 10px 0 0;
-  border: 0;
-  color: var(--vp-c-text-1);
-  font-size: clamp(28px, 5vw, 52px);
-  line-height: 1.08;
-  letter-spacing: -.035em;
-}
-
-.sync-run-state > p {
-  max-width: 620px;
-  margin: 16px 0 0;
-  color: var(--vp-c-text-2);
-  font-size: 15px;
-  line-height: 1.65;
-}
-
-.sync-run-spinner {
-  width: 58px;
-  height: 58px;
-  margin-bottom: 24px;
-  border: 4px solid color-mix(in srgb, var(--vp-c-brand-1) 22%, var(--vp-c-divider));
-  border-top-color: var(--vp-c-brand-1);
-  border-radius: 50%;
-  animation: spin .8s linear infinite;
-}
-
-.sync-run-activity {
-  display: flex;
-  width: min(640px, 100%);
-  align-items: flex-start;
-  gap: 11px;
-  margin-top: 34px;
-  padding: 15px 17px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--vp-c-bg-alt) 88%, transparent);
-  color: var(--vp-c-text-2);
-  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
-  text-align: left;
-}
-
-.sync-run-pulse {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  margin-top: 5px;
-  border-radius: 50%;
-  background: var(--vp-c-brand-1);
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--vp-c-brand-1) 45%, transparent);
-  animation: sync-pulse 1.8s ease-out infinite;
-}
-
-.sync-run-check {
-  position: relative;
-  display: grid;
-  width: 72px;
-  height: 72px;
-  place-items: center;
-  margin-bottom: 24px;
-  border-radius: 50%;
-  background: var(--vp-c-green-1);
-  color: white;
-  box-shadow: 0 16px 40px color-mix(in srgb, var(--vp-c-green-1) 30%, transparent);
-  font-size: 34px;
-  font-weight: 800;
-}
-
-.sync-run-check.has-warnings { background: var(--vp-c-green-1); box-shadow: 0 16px 40px color-mix(in srgb, var(--vp-c-green-1) 24%, transparent); }
-.sync-run-note-badge {
+.endpoint { position: relative; gap: 12px; padding: var(--bridge-pad); }
+.endpoint + .endpoint { border-inline-start: 1px solid var(--color-fd-border); }
+.direction {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  display: grid;
-  width: 25px;
-  height: 25px;
-  place-items: center;
-  border: 3px solid var(--vp-c-bg);
+  inset-inline-start: 0;
+  top: calc(var(--bridge-pad) + 32px);
+  transform: translateX(-50%);
+  padding: 5px;
+  border: 1px solid var(--color-fd-border);
   border-radius: 50%;
-  background: var(--vp-c-warning-1);
-  color: white;
-  font-size: 13px;
-  font-weight: 800;
-  line-height: 1;
+  color: var(--color-fd-primary);
+  background: var(--color-fd-card);
 }
-.sync-run-check.is-error { background: var(--vp-c-danger-1); box-shadow: 0 16px 40px color-mix(in srgb, var(--vp-c-danger-1) 28%, transparent); }
-.sync-run-counts { font-weight: 600; }
+.service-icon { width: 22px; height: 22px; margin: 0; object-fit: contain; border-radius: 5px; }
+.service-select { position: relative; }
+.service-select :is(img, svg) { position: absolute; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.service-select img { inset-inline-start: 12px; }
+.service-select svg { inset-inline-end: 12px; color: var(--color-fd-muted-foreground); }
+.service-select select { appearance: none; padding-inline: 44px 36px; min-height: 44px; font-weight: 500; }
+.archive { gap: 10px; padding-top: 12px; border-top: 1px solid var(--color-fd-border); }
+.file-picker { position: relative; }
+.file-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.file-picker:focus-within { outline: 2px solid var(--color-fd-ring); outline-offset: 3px; }
+.file-picker[aria-disabled="true"] { opacity: .6; }
+.credential-form { gap: 12px; }
+.bridge-field { display: grid; gap: 6px; font-weight: 500; }
+.bridge-field .tool-input { font-weight: 400; }
 
-.sync-run-notes {
-  width: min(660px, 100%);
-  margin-top: 26px;
-  overflow: hidden;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--vp-c-bg-alt) 82%, var(--vp-c-bg));
-  text-align: left;
-}
-
-.sync-run-notes-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 17px 18px 15px;
-}
-
-.sync-run-notes-heading h3 {
-  margin: 0;
-  border: 0;
-  color: var(--vp-c-text-1);
-  font-size: 14px;
-  line-height: 1.4;
-}
-
-.sync-run-notes-heading p {
-  margin: 4px 0 0;
-  color: var(--vp-c-text-2);
-  font-size: 11px;
-  line-height: 1.55;
-}
-
-.sync-run-notes-count,
-.sync-run-note-repeat {
-  flex: none;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 999px;
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-2);
-  font-size: 10px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.sync-run-notes-count { padding: 5px 8px; }
-
-.sync-run-note-list {
-  max-height: 220px;
-  overflow-y: auto;
-  margin: 0;
-  padding: 0 18px 16px;
-  list-style: none;
-  scrollbar-gutter: stable;
-}
-
-.sync-run-note-list li {
+.scope-options legend { margin-bottom: 12px; font-size: 16px; font-weight: 600; }
+.scope-grid {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.scope-grid:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.scope-grid label {
+  display: flex;
   gap: 10px;
-  padding: 11px 0;
-  border-top: 1px solid var(--vp-c-divider);
+  align-items: start;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 10px;
+  background: var(--color-fd-card);
+  padding: 12px;
 }
-
-.sync-run-note-list p {
-  margin: 0;
-  color: var(--vp-c-text-2);
-  font-size: 11px;
-  line-height: 1.55;
+.scope-grid label:has(:enabled) { cursor: pointer; }
+.scope-grid label:has(:enabled):hover, .scope-grid label:has(:checked) {
+  border-color: color-mix(in srgb, var(--color-fd-primary) 38%, var(--color-fd-border));
+  background: var(--color-fd-accent);
 }
+.scope-grid label:has(:disabled) { color: var(--color-fd-muted-foreground); }
+.scope-grid input { width: 16px; height: 16px; flex: none; margin: 3px 0 0; }
+.scope-grid .tool-hint { display: block; margin-top: 2px; }
+.addon-warning { margin-top: 12px; }
+.bridge-actions { justify-content: flex-end; border-top: 1px solid var(--color-fd-border); padding-top: 16px; }
+.bridge-actions .tool-hint { margin-inline-end: auto; }
 
-.sync-run-note-list small {
-  display: block;
-  margin-top: 4px;
-  color: var(--vp-c-text-3);
-  font-size: 9px;
-  line-height: 1.5;
-}
-
-.sync-run-note-scope {
-  padding: 4px 7px;
-  border-radius: 999px;
-  background: var(--vp-c-default-soft);
-  color: var(--vp-c-text-2);
-  font-size: 9px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.sync-run-note-repeat { padding: 3px 6px; }
-
-.sync-support-card {
-  display: flex;
-  width: min(660px, 100%);
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  margin-top: 28px;
-  padding: 13px 15px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 11px;
-  background: var(--vp-c-bg-soft);
-}
-
-.sync-support-card p {
-  margin: 0;
-  color: var(--vp-c-text-2);
+.preview :is(h2, h5) { scroll-margin-block-start: 10rem; }
+.preview h3 { font-size: 15px; }
+.bridge-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 12px; }
+.bridge-stats div { display: grid; align-content: start; }
+.bridge-stats span { color: var(--color-fd-muted-foreground); font-size: 13px; }
+.bridge-stats strong { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 18px; }
+.row-filter { max-width: 13rem; }
+.preview-scroll { max-height: min(60dvh, 36rem); overflow: auto; scrollbar-width: thin; }
+.preview-table { border-collapse: collapse; table-layout: fixed; width: 100%; font-size: 13px; }
+.preview-table :is(th, td) { text-align: start; padding: 12px 8px; vertical-align: top; }
+.preview-table th { font-weight: 600; }
+.preview-table th:first-child { padding-inline-start: 0; }
+.preview-table thead th { position: sticky; top: 0; background: var(--color-fd-card); z-index: 1; }
+.preview-table thead th:first-child { width: 24%; }
+.preview-table thead th:nth-child(2) { width: 17%; }
+.preview-table thead th:nth-child(3) { width: 18%; }
+.preview-table th span { display: block; font-weight: 400; }
+.preview-table tr { border-bottom: 1px solid var(--color-fd-border); }
+.outcome {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--color-fd-secondary);
   font-size: 12px;
-  line-height: 1.45;
+  font-weight: 500;
+}
+.outcome-add, .outcome-update { color: var(--tool-success); }
+.outcome-unresolved, .outcome-ambiguous { color: var(--tool-warning); }
+.diagnostics { font-size: 13px; }
+.preview-table span + .diagnostics, .bridge-notes .diagnostics { margin-top: 6px; }
+.diagnostics dt { margin-top: 8px; font-weight: 600; }
+.diagnostics dd { white-space: pre-wrap; color: var(--color-fd-muted-foreground); }
+.bridge-notes li + li { margin-top: 12px; border-top: 1px solid var(--color-fd-border); padding-top: 12px; }
+.bridge-activity pre {
+  margin: 12px 0 0;
+  padding: 16px;
+  border-radius: 8px;
+  max-height: 19rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: var(--color-fd-muted);
+  font: 13px/1.6 var(--vp-font-family-mono);
 }
 
-.sync-support-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
+.sync-dialog {
+  width: min(36rem, calc(100vw - 32px));
+  margin: auto;
+  max-height: calc(100dvh - 32px);
+  color: var(--color-fd-foreground);
+  overscroll-behavior: contain;
+  overflow-y: auto;
+}
+.sync-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+:global(html:has(.sync-dialog[open])) { overflow: hidden; }
+.bridge-support { border-top: 1px solid var(--color-fd-border); padding-top: 16px; }
+.bridge-support .tool-group { margin-top: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .spinning { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(1turn); } }
 }
 
-.sync-support-button {
-  display: inline-flex;
-  min-height: 32px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 10px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 7px;
-  color: var(--vp-c-text-1) !important;
-  font-size: 11px;
-  font-weight: 600;
-  text-decoration: none !important;
+@container bridge (max-width: 850px) {
+  .scope-grid:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-
-.sync-support-button svg {
-  width: 13px;
-  height: 13px;
-  fill: currentColor;
+@container bridge (max-width: 720px) {
+  .preview-table, .preview-table tbody { display: block; }
+  .preview-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .preview-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); gap: 6px 12px; padding: 12px 0; }
+  .preview-table tbody :is(th, td) { padding: 0; width: auto; }
+  .preview-table tbody td:nth-child(3) { grid-row: 1 / 3; grid-column: 2; justify-self: end; }
+  .preview-table tbody td:last-child { grid-column: 1 / -1; }
+  .bridge-actions .tool-hint { width: 100%; }
 }
-
-.sync-support-button:hover {
-  border-color: var(--vp-c-text-3);
-  background: var(--vp-c-bg-mute);
+@container bridge (max-width: 610px) {
+  .bridge-route, .scope-grid, .scope-grid:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr); }
+  .endpoint + .endpoint { border-inline-start: 0; border-top: 1px solid var(--color-fd-border); }
+  .direction { inset-inline-start: 50%; top: 0; transform: translate(-50%, -50%) rotate(90deg); }
+  .scope-grid label { padding: 10px 12px; }
+  .bridge-actions .tool-btn { flex: auto; }
 }
-
-.sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
-
-button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, .scope-option:has(input:focus-visible) {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 2px;
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes sync-pulse {
-  70%, 100% { box-shadow: 0 0 0 9px transparent; }
-}
-
-@media (max-width: 900px) {
-  .route-builder { grid-template-columns: 1fr; gap: 16px; }
-  .scope-grid { grid-template-columns: 1fr; }
-  .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
-@media (max-width: 600px) {
-  .bridge-body { padding: 18px; }
-  .sync-bridge.is-standalone .bridge-body { padding: 17px; }
-  .endpoint-card { padding: 17px; }
-  .scope-panel {
-    padding: 17px;
-    border-radius: 12px;
-    background: var(--tool-surface-alt, var(--vp-c-bg-alt));
-  }
-  .bridge-intro { flex-direction: column; }
-  .secure-note { display: none; }
-  .provider-access-note { align-items: stretch; flex-direction: column; }
-  .simkl-upgrade-button { width: 100%; }
-  .credential-form { grid-template-columns: 1fr; }
-  .bridge-actions { align-items: stretch; flex-direction: column; }
-  .bridge-actions button { width: 100%; }
-  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .preview-total { display: none; }
-  .sync-run-header { grid-template-columns: 1fr auto; gap: 10px; min-height: 66px; padding: 12px 16px; }
-  .sync-run-header .route-badge { display: none; }
-  .sync-run-close { grid-column: 2; padding: 0 10px; }
-  .sync-run-main { padding: 32px 16px 48px; }
-  .sync-run-state h2 { font-size: 32px; }
-  .sync-run-notes-heading { flex-direction: column; gap: 10px; }
-  .sync-run-note-list { max-height: 190px; }
-  .sync-run-note-list li { grid-template-columns: minmax(0, 1fr) auto; }
-  .sync-run-note-scope { grid-column: 1 / -1; justify-self: start; }
-  .sync-support-card { align-items: flex-start; flex-direction: column; gap: 10px; padding: 13px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+@container bridge (max-width: 470px) {
+  .preview-table tbody th { grid-column: 1 / -1; }
+  .preview-table tbody td:nth-child(3) { grid-row: 2; }
+  .bridge-actions .tool-btn, .row-filter { width: 100%; max-width: none; }
 }
 </style>

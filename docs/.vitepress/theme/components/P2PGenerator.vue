@@ -1,5 +1,15 @@
 <script setup>
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, watch } from 'vue'
+import { useData } from 'vitepress'
+import {
+  ChevronDown, CircleCheck, Code, Copy, Download,
+  Eye, EyeOff, LoaderCircle, LockKeyhole, RefreshCw, Search, Settings2, SlidersHorizontal
+} from '@lucide/vue'
+import SetupValue from './SetupValue.vue'
+
+const { lang } = useData()
+// This tool is also embedded in both editions of the add-on guide.
+const t = (en, nl) => lang.value.startsWith('nl') ? nl : en
 
 // ---------------------------------------------------------------------------
 // TAMS template resolution engine (browser port of template.ts)
@@ -300,13 +310,13 @@ const form = reactive({
 })
 
 const presets = [
-  { id: 'defaults', name: 'Template defaults' },
-  { id: 'balanced', name: 'Balanced' },
-  { id: 'lightweight', name: 'Lightweight' },
-  { id: '4k-max', name: 'Maximum quality' },
-  { id: 'anime', name: 'Anime' },
-  { id: 'multilingual', name: 'Multilingual' },
-  { id: 'subs-first', name: 'Subtitles first' },
+  { id: 'defaults', name: 'Template defaults', nl: 'Standaardwaarden' },
+  { id: 'balanced', name: 'Balanced', nl: 'Gebalanceerd' },
+  { id: 'lightweight', name: 'Lightweight', nl: 'Lichtgewicht' },
+  { id: '4k-max', name: 'Maximum quality', nl: 'Maximale kwaliteit' },
+  { id: 'anime', name: 'Anime', nl: 'Anime' },
+  { id: 'multilingual', name: 'Multilingual', nl: 'Meertalig' },
+  { id: 'subs-first', name: 'Subtitles first', nl: 'Ondertiteling eerst' },
 ]
 
 function applyPreset(id) {
@@ -331,25 +341,13 @@ function applyPreset(id) {
         : ['meteor', 'comet', 'torrentio', 'torrents-db', 'peerflix']
 }
 
-const ICONS = {
-  shield: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 9.7a1 1 0 0 1-.68 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 .76-.97l8-2a1 1 0 0 1 .48 0l8 2A1 1 0 0 1 20 6Z"/></svg>`,
-  checkCircle: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`,
-  loader: `<svg class="spin-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`,
-}
-
-function getIconHtml(name, size = 16) {
-  const raw = ICONS[name]
-  if (!raw) return ''
-  return raw.replace(/<svg /, `<svg width="${size}" height="${size}" `)
-}
-
 function highlightJson(jsonStr) {
   if (!jsonStr) return ''
-  let html = jsonStr
+  const html = jsonStr
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-  
+
   return html.replace(
     /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)/g,
     (match) => {
@@ -380,6 +378,44 @@ const installing = ref(false)
 const installResult = ref(null)
 const installError = ref(null)
 const scraperQuery = ref('')
+const showPassword = ref(false)
+const showJson = ref(false)
+const copyState = ref('idle')
+const resultHeading = ref(null)
+const editor = ref(null)
+const resultOutdated = ref(false)
+const advanced = computed(() => mode.value === 'advanced')
+const hasKeys = computed(() => Boolean(form.tmdbApiKey || form.tvdbApiKey))
+const primaryLanguage = computed({
+  get: () => form.languages[0] ?? '',
+  set(value) {
+    // Keep other languages selected in Advanced, without duplicated choices.
+    form.languages = [value, ...form.languages.slice(1).filter(language => language !== value)]
+  }
+})
+
+function selection(values) {
+  if (!values.length) return t('None selected', 'Niets gekozen')
+  return values.length > 1 ? values[0] + ' +' + (values.length - 1) : values[0]
+}
+
+function focusSection(target) {
+  nextTick(() => {
+    if (!target.value?.isConnected) return
+    target.value.focus({ preventScroll: true })
+    target.value.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+function switchMode(value) {
+  mode.value = value
+  showPassword.value = false
+}
+
+onDeactivated(() => {
+  showPassword.value = false
+  showJson.value = false
+})
 
 // Recent instances (localStorage).
 const recentInstances = ref([])
@@ -407,7 +443,7 @@ function createInstallPassword() {
 const instanceValid = computed(() => {
   try {
     const u = new URL(form.instanceUrl.trim())
-    return u.protocol === 'https:' || u.protocol === 'http:'
+    return ['https:', 'http:'].includes(u.protocol) && !u.username && !u.password && !u.search && !u.hash
   } catch { return false }
 })
 
@@ -417,11 +453,11 @@ const filteredAddons = computed(() =>
     ? addons.value.filter((a) => a.name.toLowerCase().includes(scraperQueryLower.value) || a.type.toLowerCase().includes(scraperQueryLower.value))
     : addons.value
 )
-const filteredP2p = computed(() => filteredAddons.value.filter((a) => a.category === 'P2P'))
-const filteredHttp = computed(() => filteredAddons.value.filter((a) => a.category === 'HTTP'))
-const enabledCount = computed(() => form.enabledAddons.length)
+const enabledCount = computed(() => addons.value.filter(addon => form.enabledAddons.includes(addon.type)).length)
 
-const canInstall = computed(() => instanceValid.value && !!config.value && !installing.value)
+const configReady = computed(() => !!config.value && !generating.value)
+const canInstall = computed(() => instanceValid.value && configReady.value && !installing.value)
+const instanceHost = computed(() => instanceValid.value ? new URL(form.instanceUrl.trim()).host : '')
 
 function defaultAddonTypes() {
   return addons.value
@@ -456,22 +492,28 @@ async function regenerate() {
     config.value = null
     configJson.value = ''
     genError.value = e.message
-    console.error('[P2PGenerator] regenerate failed:', e)
   } finally {
     generating.value = false
   }
 }
 watch(form, () => {
+  // Don't install, copy or download the previous settings during the debounce.
   clearTimeout(genTimer)
+  generating.value = true
+  copyState.value = 'idle'
+  installError.value = null
   genTimer = setTimeout(regenerate, 200)
 }, { deep: true })
+watch([form, installPassword], () => {
+  if (installResult.value) resultOutdated.value = true
+})
+onBeforeUnmount(() => clearTimeout(genTimer))
 
 async function handleInstall() {
   if (!canInstall.value) return
   installing.value = true
   installError.value = null
-  installResult.value = null
-  const instanceUrl = form.instanceUrl.replace(/\/$/, '')
+  const instanceUrl = form.instanceUrl.trim().replace(/\/$/, '')
   const useSameOriginProxy = instanceUrl === DEFAULT_INSTANCE_URL
   try {
     const endpoint = useSameOriginProxy ? '/api/aiostreams/user' : `${instanceUrl}/api/v1/user`
@@ -500,7 +542,11 @@ async function handleInstall() {
       configureUrl,
       password,
     }
-    recordRecent(form.instanceUrl)
+    resultOutdated.value = false
+    showPassword.value = false
+    showJson.value = false
+    recordRecent(instanceUrl)
+    focusSection(resultHeading)
   } catch (e) {
     const networkHint = e instanceof TypeError
       ? useSameOriginProxy
@@ -513,14 +559,19 @@ async function handleInstall() {
   }
 }
 
-function copyToClipboard(text, label = 'Copied') {
-  navigator.clipboard.writeText(text).then(() => {
-    // Simple feedback — VitePress doesn't bundle a toast lib.
-    console.log(label)
-  })
+async function copyConfig() {
+  if (!configReady.value) return
+  const json = configJson.value
+  try {
+    await navigator.clipboard.writeText(json)
+    if (json === configJson.value) copyState.value = 'copied'
+  } catch {
+    if (json === configJson.value) copyState.value = 'manual'
+  }
 }
 
 function downloadConfig() {
+  if (!configReady.value) return
   const blob = new Blob([configJson.value], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -534,11 +585,10 @@ function downloadConfig() {
 // Init
 // ---------------------------------------------------------------------------
 
-onMounted(async () => {
-  loadRecent()
+async function initTemplate() {
+  templateError.value = null
   try {
     const tpl = await loadTemplate()
-    template.value = tpl
     templateVersion.value = tpl.metadata.version
     addons.value = getAddonChoices(tpl)
     // Extract language + subtitle options from the template inputs.
@@ -547,381 +597,344 @@ onMounted(async () => {
     languages.value = (langInput?.options || []).map((o) => ({ value: o.value, label: o.label || o.value }))
     subtitles.value = (subInput?.options || []).map((o) => ({ value: o.value, label: o.label || o.value }))
     // Apply recommended defaults.
+    template.value = tpl
     form.enabledAddons = defaultAddonTypes()
     await regenerate()
   } catch (e) {
     templateError.value = e.message
   }
+}
+
+onMounted(() => {
+  loadRecent()
+  initTemplate()
 })
 </script>
 
 <template>
-  <div class="p2p-gen">
-    <header class="p2p-header">
-      <div class="p2p-title">
-        <span class="p2p-title-icon" aria-hidden="true" v-html="getIconHtml('shield', 20)"></span>
+  <div class="p2p-generator wiki-tool not-prose tool-stack">
+    <div v-if="templateError" class="tool-panel tool-stack">
+      <div role="alert" class="error">
+        <h3>{{ t('Couldn’t load the TAMS template', 'Kan de TAMS-sjabloon niet laden') }}</h3>
+        <p>{{ templateError }}</p>
+      </div>
+      <div>
+        <button type="button" class="tool-btn" @click="initTemplate">
+          <RefreshCw aria-hidden="true" />{{ t('Try again', 'Opnieuw proberen') }}
+        </button>
+      </div>
+    </div>
+
+    <div v-else-if="!template" class="tool-panel tool-group tool-muted" role="status">
+      <LoaderCircle :size="18" class="spinner" aria-hidden="true" />
+      {{ t('Loading the TAMS template…', 'TAMS-sjabloon laden…') }}
+    </div>
+
+    <template v-else>
+      <section v-if="installResult" class="tool-panel tool-stack">
+        <div class="heading">
+          <h2 ref="resultHeading" tabindex="-1" class="tool-group">
+            <CircleCheck class="success" :size="20" aria-hidden="true" />
+            {{ t('Manifest created', 'Manifest gemaakt') }}
+          </h2>
+          <p>
+            {{ t('Paste the manifest URL in Nuvio under Content & Discovery → Addons. Keep the links and password private.',
+              'Plak de manifest-URL in Nuvio onder Content & Discovery → Addons. Houd de links en het wachtwoord privé.') }}
+          </p>
+        </div>
+
+        <p v-if="resultOutdated" role="status" class="warning">
+          {{ t('These links use your previous settings. Create a new manifest to apply your changes.',
+            'Deze links gebruiken je vorige instellingen. Maak een nieuw manifest om je wijzigingen toe te passen.') }}
+        </p>
+
+        <SetupValue :label="t('Manifest URL', 'Manifest-URL')" :value="installResult.manifestUrl" />
+        <SetupValue :label="t('Configure URL', 'Configuratie-URL')" :value="installResult.configureUrl" />
+        <SetupValue :label="t('Password', 'Wachtwoord')" :value="installResult.password" />
         <div>
-          <p class="p2p-kicker">AIOStreams</p>
-          <h2>P2P setup</h2>
-          <p>Create a keyless manifest for Nuvio using the TAMS configuration.</p>
+          <button type="button" class="tool-btn" @click="focusSection(editor)">
+            <Settings2 aria-hidden="true" />{{ t('Edit settings', 'Instellingen wijzigen') }}
+          </button>
         </div>
-      </div>
-
-      <div class="mode-toggle" role="tablist" aria-label="Setup mode">
-        <button
-          role="tab"
-          type="button"
-          :aria-selected="mode === 'simple'"
-          :class="['mode-btn', { active: mode === 'simple' }]"
-          @click="mode = 'simple'"
-        >
-          Basic
-        </button>
-        <button
-          role="tab"
-          type="button"
-          :aria-selected="mode === 'advanced'"
-          :class="['mode-btn', { active: mode === 'advanced' }]"
-          @click="mode = 'advanced'"
-        >
-          Advanced
-        </button>
-      </div>
-    </header>
-
-    <div v-if="templateError" class="callout callout-warn">
-      <strong>Configuration unavailable.</strong> {{ templateError }}
-    </div>
-
-    <div v-if="genError" class="callout callout-warn" role="alert">
-      <strong>Could not generate the configuration.</strong> {{ genError }}
-    </div>
-
-    <div v-if="mode === 'simple' && template" class="simple-mode">
-      <section class="setup-panel panel">
-        <div class="section-heading">
-          <div>
-            <h3>Create manifest</h3>
-            <p>Use an AIOStreams instance that accepts P2P traffic.</p>
-          </div>
-          <span class="section-count">3 fields</span>
-        </div>
-
-        <div class="field field-wide">
-          <label for="p2p-instance">Instance URL</label>
-          <input
-            id="p2p-instance"
-            v-model="form.instanceUrl"
-            type="url"
-            placeholder="https://your-instance.example.com"
-            class="input"
-            list="recent-instances"
-          />
-          <datalist id="recent-instances">
-            <option v-for="url in recentInstances" :key="url" :value="url" />
-          </datalist>
-          <p v-if="form.instanceUrl && !instanceValid" class="error-text">Enter a complete http:// or https:// URL.</p>
-          <p v-else class="hint">The official ElfHosted instance does not allow P2P.</p>
-        </div>
-
-        <div class="field">
-          <label for="p2p-name">Addon name <span>Optional</span></label>
-          <input
-            id="p2p-name"
-            v-model="form.addonName"
-            type="text"
-            placeholder="AIOStreams"
-            class="input"
-          />
-        </div>
-
-        <div class="field">
-          <label for="p2p-language">Audio language</label>
-          <select id="p2p-language" v-model="form.languages[0]" class="input">
-            <option v-for="l in languages" :key="l.value" :value="l.value">{{ l.label }}</option>
-          </select>
-        </div>
-
-        <details class="password-field field-wide">
-          <summary>Set a manifest password</summary>
-          <div class="field">
-            <label for="p2p-password">Password <span>Optional</span></label>
-            <input
-              id="p2p-password"
-              v-model="installPassword"
-              type="text"
-              placeholder="Generated automatically when left blank"
-              class="input"
-            />
-          </div>
-        </details>
-
-        <button
-          type="button"
-          class="btn btn-primary submit-button field-wide"
-          :disabled="!canInstall"
-          @click="handleInstall"
-        >
-          <span v-if="installing" class="btn-content"><span v-html="getIconHtml('loader', 17)"></span> Creating manifest</span>
-          <span v-else class="btn-content">Create manifest</span>
-        </button>
       </section>
 
-      <aside class="summary-panel panel">
-        <div class="section-heading">
-          <div>
-            <h3>Configuration</h3>
-            <p>Defaults applied before the manifest is created.</p>
-          </div>
-        </div>
-
-        <dl class="config-summary">
-          <div><dt>Stream type</dt><dd>P2P required</dd></div>
-          <div><dt>Debrid services</dt><dd>Disabled</dd></div>
-          <div><dt>Scrapers</dt><dd>{{ enabledCount }} enabled</dd></div>
-          <div><dt>Filtering</dt><dd>Standard SEL</dd></div>
-          <div><dt>Timeout</dt><dd>15 seconds</dd></div>
-          <div><dt>Subtitles</dt><dd>English</dd></div>
-        </dl>
-
-        <button type="button" class="text-button" @click="mode = 'advanced'">Review all settings</button>
-
-        <details class="config-details">
-          <summary>Generated JSON</summary>
-          <div class="config-actions">
-            <button type="button" class="small-button" @click="copyToClipboard(configJson, 'Config copied')">Copy</button>
-            <button type="button" class="small-button" @click="downloadConfig">Download</button>
-          </div>
-          <pre class="config-block" v-html="highlightJson(configJson)"></pre>
-        </details>
-      </aside>
-    </div>
-
-    <div v-if="mode === 'advanced' && template" class="advanced-mode">
-      <div class="advanced-layout">
-        <section class="advanced-settings panel">
-          <div class="settings-section settings-grid">
-            <div class="section-heading field-wide">
-              <div>
-                <h3>Profile</h3>
-                <p>Start with a preset, then adjust only what you need.</p>
-              </div>
+      <div class="layout">
+        <section class="tool-panel tool-stack editor">
+          <header class="spread tool-group">
+            <h2 ref="editor" tabindex="-1">{{ t('AIOStreams settings', 'AIOStreams-instellingen') }}</h2>
+            <div class="mode" role="group" :aria-label="t('Setup mode', 'Installatiemodus')">
+              <button type="button" :aria-pressed="!advanced" :disabled="installing" @click="switchMode('simple')">
+                {{ t('Simple', 'Eenvoudig') }}
+              </button>
+              <button type="button" :aria-pressed="advanced" :disabled="installing" @click="switchMode('advanced')">
+                {{ t('Advanced', 'Geavanceerd') }}
+              </button>
             </div>
+          </header>
 
+          <fieldset class="tool-stack" :disabled="installing" :aria-label="t('Manifest settings', 'Manifestinstellingen')">
             <div class="field">
-              <label for="p2p-preset">Preset</label>
-              <select id="p2p-preset" v-model="presetId" class="input" @change="applyPreset(presetId)">
-                <option v-for="preset in presets" :key="preset.id" :value="preset.id">{{ preset.name }}</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="p2p-advanced-name">Addon name <span>Optional</span></label>
-              <input id="p2p-advanced-name" v-model="form.addonName" type="text" placeholder="AIOStreams" class="input" />
-            </div>
-            <div class="field field-wide">
-              <label for="p2p-advanced-instance">Instance URL</label>
-              <input id="p2p-advanced-instance" v-model="form.instanceUrl" type="url" placeholder="https://your-instance.example.com" class="input" list="recent-instances" />
-              <p v-if="form.instanceUrl && !instanceValid" class="error-text">Enter a complete http:// or https:// URL.</p>
-            </div>
-          </div>
-
-          <div class="settings-section settings-grid">
-            <div class="section-heading field-wide">
-              <div>
-                <h3>Filtering</h3>
-                <p>Control which streams pass and how results are displayed.</p>
-              </div>
+              <label for="p2p-instance">{{ t('Instance URL', 'Instantie-URL') }}</label>
+              <input id="p2p-instance" v-model="form.instanceUrl" class="tool-input" type="url" required
+                placeholder="https://example.com" list="p2p-recent" spellcheck="false"
+                :aria-invalid="!instanceValid" aria-describedby="p2p-instance-hint" />
+              <datalist id="p2p-recent">
+                <option v-for="url in recentInstances" :key="url" :value="url" />
+              </datalist>
+              <p v-if="!instanceValid" id="p2p-instance-hint" class="error">
+                {{ t('Enter an HTTP or HTTPS base URL without credentials, a query or a fragment.',
+                  'Voer een HTTP- of HTTPS-basis-URL in zonder inloggegevens, query of fragment.') }}
+              </p>
+              <p v-else-if="form.instanceUrl.trim().toLowerCase().startsWith('http:')" id="p2p-instance-hint" class="warning">
+                {{ t('HTTP sends passwords and keys without encryption. Use HTTPS if possible.',
+                  'HTTP verstuurt wachtwoorden en sleutels onversleuteld. Gebruik indien mogelijk HTTPS.') }}
+              </p>
+              <p v-else id="p2p-instance-hint" class="tool-hint">
+                {{ t('Choose a trusted instance that allows P2P. The official ElfHosted instance doesn’t.',
+                  'Kies een vertrouwde instantie die P2P toestaat. De officiële ElfHosted-instantie doet dat niet.') }}
+              </p>
             </div>
 
-            <div class="field">
-              <label for="p2p-filter">Result density</label>
-              <select id="p2p-filter" v-model="form.coreFilter" class="input">
-                <option value="standard">Standard SEL</option>
-                <option value="extended">Extended SEL</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="p2p-formatter">Formatter</label>
-              <select id="p2p-formatter" v-model="form.formatterChoice" class="input">
-                <option value="default">Default</option>
-                <option value="min">Minimal</option>
-                <option value="tamtaro">Tamtaro</option>
-                <option value="viren">Viren</option>
-                <option value="none">None</option>
-              </select>
-            </div>
-
-            <fieldset class="field-wide enforcement-field">
-              <legend>P2P enforcement</legend>
-              <label :class="['radio-option', { active: form.p2pStrictness === 'preferred' }]">
-                <input v-model="form.p2pStrictness" type="radio" value="preferred" />
-                <span><strong>Preferred</strong><small>Use other stream types only as a fallback.</small></span>
+            <div class="pair">
+              <label class="field">
+                <span>{{ t('Add-on name', 'Naam van de addon') }} <span class="tool-hint">{{ t('Optional', 'Optioneel') }}</span></span>
+                <input id="p2p-name" v-model="form.addonName" type="text" class="tool-input" placeholder="AIOStreams" />
               </label>
-              <label :class="['radio-option', { active: form.p2pStrictness === 'required' }]">
-                <input v-model="form.p2pStrictness" type="radio" value="required" />
-                <span><strong>Required</strong><small>Only pass raw P2P magnet streams.</small></span>
+              <label v-if="!advanced" class="field">
+                <span>{{ t('Audio language', 'Audiotaal') }}</span>
+                <select id="p2p-language" v-model="primaryLanguage" class="tool-input">
+                  <option disabled value="">{{ t('None selected', 'Niets gekozen') }}</option>
+                  <option v-for="l in languages" :key="l.value" :value="l.value">{{ l.label }}</option>
+                </select>
               </label>
-            </fieldset>
-          </div>
-
-          <div class="settings-section settings-grid">
-            <div class="section-heading field-wide">
-              <div>
-                <h3>Languages</h3>
-                <p>Select one or more audio and subtitle languages.</p>
-              </div>
+              <label v-else class="field">
+                <span>{{ t('Starting preset', 'Voorinstelling') }}</span>
+                <select id="p2p-preset" v-model="presetId" class="tool-input" @change="applyPreset(presetId)">
+                  <option v-for="preset in presets" :key="preset.id" :value="preset.id">{{ t(preset.name, preset.nl) }}</option>
+                </select>
+              </label>
             </div>
 
-            <details class="choice-picker">
-              <summary><span>Audio</span><strong>{{ form.languages.length }} selected</strong></summary>
-              <div class="choice-list">
-                <label v-for="language in languages" :key="language.value">
-                  <input v-model="form.languages" type="checkbox" :value="language.value" />
-                  <span>{{ language.label }}</span>
-                </label>
+            <details class="section">
+              <summary>
+                <LockKeyhole :size="16" aria-hidden="true" />
+                {{ t('Manifest password', 'Manifestwachtwoord') }}
+                <span class="tool-hint">{{ installPassword ? t('Custom', 'Aangepast') : t('Automatic', 'Automatisch') }}</span>
+                <ChevronDown :size="16" aria-hidden="true" />
+              </summary>
+              <div class="field">
+                <label for="p2p-password">{{ t('Password', 'Wachtwoord') }}</label>
+                <div class="input-action">
+                  <input id="p2p-password" v-model="installPassword" class="tool-input" :type="showPassword ? 'text' : 'password'"
+                    autocomplete="new-password" spellcheck="false" aria-describedby="p2p-password-help" />
+                  <button type="button" class="tool-btn" @click="showPassword = !showPassword"
+                    :aria-label="showPassword ? t('Hide password', 'Verberg wachtwoord') : t('Show password', 'Toon wachtwoord')">
+                    <EyeOff v-if="showPassword" aria-hidden="true" /><Eye v-else aria-hidden="true" />
+                  </button>
+                </div>
+                <p id="p2p-password-help" class="tool-hint">
+                  {{ t('Leave blank to generate a password when creating the manifest.', 'Laat dit leeg om automatisch een wachtwoord te maken.') }}
+                </p>
               </div>
             </details>
-            <details class="choice-picker">
-              <summary><span>Subtitles</span><strong>{{ form.subtitles.length }} selected</strong></summary>
-              <div class="choice-list">
-                <label v-for="subtitle in subtitles" :key="subtitle.value">
-                  <input v-model="form.subtitles" type="checkbox" :value="subtitle.value" />
-                  <span>{{ subtitle.label }}</span>
-                </label>
-              </div>
-            </details>
-          </div>
 
-          <div class="settings-section">
-            <div class="section-heading">
-              <div>
-                <h3>Scrapers</h3>
-                <p>{{ enabledCount }} of {{ addons.length }} enabled.</p>
-              </div>
-              <button type="button" class="small-button" @click="resetAddonsToDefault">Reset</button>
-            </div>
+            <template v-if="advanced">
+              <section class="section tool-stack">
+                <h3>{{ t('Filtering', 'Filters') }}</h3>
+                <div class="pair">
+                  <label class="field">
+                    <span>{{ t('Result density', 'Aantal resultaten') }}</span>
+                    <select id="p2p-filter" v-model="form.coreFilter" class="tool-input">
+                      <option value="standard">{{ t('Standard SEL', 'Standaard SEL') }}</option>
+                      <option value="extended">{{ t('Extended SEL', 'Uitgebreid SEL') }}</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>{{ t('Formatter', 'Opmaak') }}</span>
+                    <select id="p2p-formatter" v-model="form.formatterChoice" class="tool-input">
+                      <option value="default">{{ t('Default', 'Standaard') }}</option>
+                      <option value="min">{{ t('Minimal', 'Minimaal') }}</option>
+                      <option value="tamtaro">Tamtaro</option>
+                      <option value="viren">Viren</option>
+                      <option value="none">{{ t('None', 'Geen') }}</option>
+                    </select>
+                  </label>
+                </div>
+                <fieldset class="enforcement">
+                  <legend>{{ t('P2P enforcement', 'P2P-vereiste') }}</legend>
+                  <label class="choice">
+                    <input v-model="form.p2pStrictness" type="radio" name="p2p-enforcement" value="required" />
+                    <span>
+                      <strong>{{ t('Required', 'Vereist') }}</strong>
+                      <span class="tool-hint">{{ t('Only allow raw P2P magnet streams.', 'Alleen directe P2P-magnetstreams.') }}</span>
+                    </span>
+                  </label>
+                  <label class="choice">
+                    <input v-model="form.p2pStrictness" type="radio" name="p2p-enforcement" value="preferred" />
+                    <span>
+                      <strong>{{ t('Preferred', 'Voorkeur') }}</strong>
+                      <span class="tool-hint">{{ t('Allow other stream types as a fallback.', 'Sta andere streamtypen toe als alternatief.') }}</span>
+                    </span>
+                  </label>
+                </fieldset>
+              </section>
 
-            <div class="scraper-toolbar">
-              <input v-model="scraperQuery" type="search" placeholder="Find a scraper" class="input" />
-              <button type="button" class="small-button" @click="enableAllVisible">Enable shown</button>
-              <button type="button" class="small-button" @click="disableAllVisible">Disable shown</button>
-            </div>
+              <section class="section tool-stack">
+                <h3>{{ t('Languages', 'Talen') }}</h3>
+                <div class="pair">
+                  <details class="language">
+                    <summary>
+                      {{ t('Audio', 'Audio') }} <span class="tool-hint">{{ selection(form.languages) }}</span>
+                      <ChevronDown :size="16" aria-hidden="true" />
+                    </summary>
+                    <div class="choices" role="group" :aria-label="t('Audio languages', 'Audiotalen')">
+                      <label v-for="l in languages" :key="l.value" class="choice">
+                        <input v-model="form.languages" type="checkbox" :value="l.value" />{{ l.label }}
+                      </label>
+                    </div>
+                  </details>
+                  <details class="language">
+                    <summary>
+                      {{ t('Subtitles', 'Ondertiteling') }} <span class="tool-hint">{{ selection(form.subtitles) }}</span>
+                      <ChevronDown :size="16" aria-hidden="true" />
+                    </summary>
+                    <div class="choices" role="group" :aria-label="t('Subtitle languages', 'Talen voor ondertiteling')">
+                      <label v-for="l in subtitles" :key="l.value" class="choice">
+                        <input v-model="form.subtitles" type="checkbox" :value="l.value" />{{ l.label }}
+                      </label>
+                    </div>
+                  </details>
+                </div>
+              </section>
 
-            <div class="addon-list">
-              <label v-for="addon in filteredP2p" :key="addon.type" class="addon-row">
-                <input v-model="form.enabledAddons" type="checkbox" :value="addon.type" />
-                <span><strong>{{ addon.name }}</strong><small>{{ addon.type }}</small></span>
-                <em>P2P</em>
-              </label>
-              <label v-for="addon in filteredHttp" :key="addon.type" class="addon-row">
-                <input v-model="form.enabledAddons" type="checkbox" :value="addon.type" />
-                <span><strong>{{ addon.name }}</strong><small>{{ addon.type }}</small></span>
-                <em>HTTP</em>
-              </label>
-            </div>
-          </div>
+              <section class="section tool-stack">
+                <div class="spread tool-group">
+                  <h3>Scrapers <span class="tool-hint">{{ enabledCount }} / {{ addons.length }}</span></h3>
+                  <button type="button" class="tool-btn tool-btn--quiet tool-btn--sm" @click="resetAddonsToDefault">
+                    <RefreshCw aria-hidden="true" />{{ t('Reset scrapers', 'Herstel scrapers') }}
+                  </button>
+                </div>
+                <div class="tool-group filters">
+                  <label class="search">
+                    <Search :size="16" aria-hidden="true" />
+                    <input v-model="scraperQuery" type="search" class="tool-input" :aria-label="t('Find a scraper', 'Zoek een scraper')"
+                      :placeholder="t('Find a scraper', 'Zoek een scraper')" />
+                  </label>
+                  <button type="button" class="tool-btn tool-btn--sm" :disabled="!filteredAddons.length" @click="enableAllVisible">
+                    {{ t('Enable shown', 'Zichtbare aan') }}
+                  </button>
+                  <button type="button" class="tool-btn tool-btn--sm" :disabled="!filteredAddons.length" @click="disableAllVisible">
+                    {{ t('Disable shown', 'Zichtbare uit') }}
+                  </button>
+                </div>
+                <div v-if="filteredAddons.length" class="choices scrapers" role="group" aria-label="Scrapers">
+                  <label v-for="addon in filteredAddons" :key="addon.type" class="choice">
+                    <input v-model="form.enabledAddons" type="checkbox" :value="addon.type" />
+                    <span>
+                      <strong>{{ addon.name }}</strong>
+                      <span v-if="addon.type.toLowerCase() !== addon.name.toLowerCase()" class="tool-hint">{{ addon.type }}</span>
+                    </span>
+                    <span class="tool-hint">{{ addon.category }}</span>
+                  </label>
+                </div>
+                <p v-else role="status" class="tool-hint">{{ t('No scraper matches this search.', 'Geen scraper gevonden.') }}</p>
+              </section>
 
-          <details class="settings-section technical-settings">
-            <summary>API keys and timeout</summary>
-            <div class="settings-grid technical-grid">
-              <div class="field">
-                <label for="p2p-tmdb">TMDB API key <span>Optional</span></label>
-                <input id="p2p-tmdb" v-model="form.tmdbApiKey" type="password" class="input" />
-              </div>
-              <div class="field">
-                <label for="p2p-tvdb">TVDB API key <span>Optional</span></label>
-                <input id="p2p-tvdb" v-model="form.tvdbApiKey" type="password" class="input" />
-              </div>
-              <div class="field field-wide">
-                <label for="p2p-timeout">Scrape timeout <span>{{ (form.timeout / 1000).toFixed(0) }} seconds</span></label>
-                <input id="p2p-timeout" v-model.number="form.timeout" type="range" min="5000" max="60000" step="1000" class="slider" />
-              </div>
-              <label class="check-option field-wide">
-                <input v-model="form.showStats" type="checkbox" />
-                <span>Show the statistics footer</span>
-              </label>
-            </div>
-          </details>
+              <details class="section">
+                <summary>
+                  <SlidersHorizontal :size="16" aria-hidden="true" />{{ t('API keys and timeout', 'API-sleutels en time-out') }}
+                  <ChevronDown :size="16" aria-hidden="true" />
+                </summary>
+                <div class="tool-stack">
+                  <div class="pair">
+                    <label class="field">
+                      <span>{{ t('TMDB API key', 'TMDB-API-sleutel') }}</span>
+                      <input id="p2p-tmdb" v-model="form.tmdbApiKey" autocomplete="off" type="password" class="tool-input" :placeholder="t('Optional', 'Optioneel')" />
+                    </label>
+                    <label class="field">
+                      <span>{{ t('TVDB API key', 'TVDB-API-sleutel') }}</span>
+                      <input id="p2p-tvdb" v-model="form.tvdbApiKey" autocomplete="off" type="password" class="tool-input" :placeholder="t('Optional', 'Optioneel')" />
+                    </label>
+                  </div>
+                  <label class="field">
+                    <span class="spread tool-group">
+                      {{ t('Scrape timeout', 'Time-out voor scrapers') }}
+                      <output for="p2p-timeout">{{ form.timeout / 1000 }} {{ t('seconds', 'seconden') }}</output>
+                    </span>
+                    <input id="p2p-timeout" v-model.number="form.timeout" type="range" min="5000" max="60000" step="1000"
+                      :aria-valuetext="(form.timeout / 1000) + t(' seconds', ' seconden')" />
+                  </label>
+                  <label class="choice">
+                    <input v-model="form.showStats" type="checkbox" />
+                    {{ t('Show the statistics footer', 'Toon statistieken onderaan') }}
+                  </label>
+                </div>
+              </details>
+            </template>
+          </fieldset>
         </section>
 
-        <aside class="output-panel panel">
-          <div class="output-status">
-            <span :class="['status-dot', { working: generating }]"></span>
-            <span>{{ generating ? 'Updating configuration' : 'Configuration ready' }}</span>
-            <small v-if="templateVersion">TAMS {{ templateVersion }}</small>
+        <section class="tool-panel tool-stack summary" :aria-label="t('Configuration', 'Configuratie')">
+          <div class="spread tool-group">
+            <h3>{{ t('Configuration', 'Configuratie') }}</h3>
+            <span v-if="templateVersion" class="tool-hint">TAMS {{ templateVersion }}</span>
           </div>
-
-          <div class="output-summary">
-            <div><span>Mode</span><strong>{{ form.p2pStrictness }}</strong></div>
-            <div><span>Scrapers</span><strong>{{ enabledCount }}</strong></div>
-            <div><span>Filter</span><strong>{{ form.coreFilter }}</strong></div>
-          </div>
-
-          <details class="config-details" open>
-            <summary>Configuration JSON</summary>
-            <div class="config-actions">
-              <button type="button" class="small-button" @click="copyToClipboard(configJson, 'Config copied')">Copy</button>
-              <button type="button" class="small-button" @click="downloadConfig">Download</button>
+          <dl>
+            <div>
+              <dt>P2P</dt>
+              <dd>{{ form.p2pStrictness === 'required' ? t('Required', 'Vereist') : t('Preferred', 'Voorkeur') }}</dd>
             </div>
-            <pre v-if="configJson" class="config-block" v-html="highlightJson(configJson)"></pre>
-          </details>
+            <div><dt>Debrid</dt><dd>{{ t('Disabled', 'Uitgeschakeld') }}</dd></div>
+            <div><dt>Scrapers</dt><dd>{{ enabledCount }} / {{ addons.length }}</dd></div>
+            <div><dt>{{ t('Filtering', 'Filters') }}</dt><dd>{{ form.coreFilter === 'standard' ? t('Standard SEL', 'Standaard SEL') : t('Extended SEL', 'Uitgebreid SEL') }}</dd></div>
+            <div><dt>{{ t('Timeout', 'Time-out') }}</dt><dd>{{ form.timeout / 1000 }} s</dd></div>
+            <div><dt>Audio</dt><dd>{{ selection(form.languages) }}</dd></div>
+            <div><dt>{{ t('Subtitles', 'Ondertiteling') }}</dt><dd>{{ selection(form.subtitles) }}</dd></div>
+          </dl>
 
-          <div class="manifest-controls">
-            <div class="field">
-              <label for="p2p-advanced-password">Manifest password <span>Optional</span></label>
-              <input id="p2p-advanced-password" v-model="installPassword" type="text" placeholder="Generated automatically" class="input" />
+          <p v-if="!enabledCount" role="status" class="warning">
+            {{ t('No scrapers are enabled. Choose at least one for results.', 'Er zijn geen scrapers actief. Kies er minstens één voor resultaten.') }}
+          </p>
+          <p v-if="genError" class="error" role="alert">
+            <strong>{{ t('Couldn’t generate the configuration.', 'Kan de configuratie niet maken.') }}</strong> {{ genError }}
+          </p>
+          <p v-if="hasKeys" class="warning">
+            {{ t('Your configuration JSON and manifest request include the API keys you entered.',
+              'De configuratie-JSON en je manifestaanvraag bevatten de ingevoerde API-sleutels.') }}
+          </p>
+          <p v-if="installError" role="alert" class="error">{{ installError }}</p>
+
+          <button type="button" class="tool-btn tool-btn--primary" :disabled="!canInstall" @click="handleInstall">
+            <LoaderCircle v-if="installing" class="spinner" aria-hidden="true" />
+            {{ installing ? t('Creating manifest…', 'Manifest maken…') : t('Create manifest', 'Manifest maken') }}
+          </button>
+          <p v-if="instanceHost" class="tool-hint">
+            {{ t('Sends your configuration and manifest password to', 'Stuurt je configuratie en manifestwachtwoord naar') }} {{ instanceHost }}.
+          </p>
+
+          <div class="section tool-stack">
+            <div class="tool-group">
+              <button type="button" class="tool-btn tool-btn--sm" :disabled="!configReady" @click="downloadConfig">
+                <Download aria-hidden="true" />{{ t('Download JSON', 'JSON downloaden') }}
+              </button>
+              <button type="button" class="tool-btn tool-btn--sm" :disabled="!configReady" @click="copyConfig">
+                <Copy aria-hidden="true" />{{ t('Copy JSON', 'JSON kopiëren') }}
+              </button>
             </div>
-            <button type="button" class="btn btn-primary submit-button" :disabled="!canInstall" @click="handleInstall">
-              <span v-if="installing" class="btn-content"><span v-html="getIconHtml('loader', 17)"></span> Creating manifest</span>
-              <span v-else class="btn-content">Create manifest</span>
+            <p v-if="copyState !== 'idle'" class="tool-hint" role="status">
+              {{ copyState === 'copied' ? t('Configuration copied.', 'Configuratie gekopieerd.') :
+                t('Open the preview to copy the JSON manually.', 'Open de voorvertoning om de JSON handmatig te kopiëren.') }}
+            </p>
+            <button type="button" class="preview-toggle" :disabled="!configReady" :aria-expanded="showJson" aria-controls="p2p-json" @click="showJson = !showJson">
+              <Code :size="16" aria-hidden="true" />{{ t('Preview JSON', 'JSON bekijken') }} <ChevronDown :size="16" aria-hidden="true" />
             </button>
+            <pre v-show="showJson" id="p2p-json" tabindex="0" :aria-label="t('Configuration JSON', 'Configuratie-JSON')"><code
+              v-if="showJson && configReady" v-html="highlightJson(configJson)"></code></pre>
           </div>
-        </aside>
+        </section>
       </div>
-    </div>
-
-    <section v-if="installResult" class="install-success panel" aria-live="polite">
-      <div class="result-heading">
-        <span v-html="getIconHtml('checkCircle', 18)"></span>
-        <div>
-          <h3>Manifest created</h3>
-          <p>Add the manifest URL in Nuvio under Content &amp; Discovery, then Addons.</p>
-        </div>
-      </div>
-      <div class="result-grid">
-        <div class="copy-field">
-          <label>Manifest URL</label>
-          <div class="copy-row">
-            <input :value="installResult.manifestUrl" readonly class="input mono" />
-            <button type="button" class="small-button" @click="copyToClipboard(installResult.manifestUrl, 'Manifest URL copied')">Copy</button>
-          </div>
-        </div>
-        <div class="copy-field">
-          <label>Configure URL</label>
-          <div class="copy-row">
-            <input :value="installResult.configureUrl" readonly class="input mono" />
-            <button type="button" class="small-button" @click="copyToClipboard(installResult.configureUrl, 'Configure URL copied')">Copy</button>
-          </div>
-        </div>
-        <div v-if="installResult.password" class="copy-field">
-          <label>Password</label>
-          <div class="copy-row">
-            <input :value="installResult.password" readonly class="input mono" />
-            <button type="button" class="small-button" @click="copyToClipboard(installResult.password, 'Password copied')">Copy</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <div v-if="installError" class="callout callout-warn" role="alert">
-      <strong>Manifest creation failed.</strong> {{ installError }}
-    </div>
-
-    <div v-if="!template && !templateError" class="loading">
-      <p><span v-html="getIconHtml('loader', 24)" class="loading-spinner"></span> Loading the TAMS template…</p>
-    </div>
+    </template>
   </div>
 </template>
-
 
 <style scoped src="./P2PGenerator.css"></style>

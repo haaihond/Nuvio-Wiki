@@ -18,7 +18,7 @@ async function submit(helpful: boolean) {
   const timeout = setTimeout(() => controller.abort(), 10_000)
   try {
     const payload = feedbackPayload(helpful, props.platform, props.issue, props.diagnosis, withBase(siteRoutes.setupDoctor))
-    const response = await fetch(withBase('/api/setup-doctor/feedback'), {
+    const response = await fetch('/api/setup-doctor/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(payload),
@@ -41,21 +41,21 @@ onBeforeUnmount(() => request?.abort())
     <template v-if="state !== 'sent'">
       <div>
         <h3>Did this help?</h3>
-        <p>Voting sends your device choice, issue, answers and suggested fix to the wiki. Search text stays private.</p>
+        <p class="tool-hint">Voting sends your device choice, issue, answers and suggested fix to the wiki. Search text stays private.</p>
       </div>
-      <div class="feedback-buttons">
-        <button type="button" :disabled="state === 'sending'" @click="submit(true)">Yes</button>
-        <button type="button" :disabled="state === 'sending'" @click="submit(false)">Not yet</button>
+      <div class="tool-group">
+        <button class="tool-btn" type="button" :disabled="state === 'sending'" @click="submit(true)">Yes</button>
+        <button class="tool-btn" type="button" :disabled="state === 'sending'" @click="submit(false)">Not yet</button>
       </div>
       <p v-if="state === 'sending'" role="status">Sending feedback…</p>
       <p v-if="state === 'error'" role="alert">Couldn’t send feedback. Your steps are still here. Try again later.</p>
     </template>
     <div v-else role="status">
       <h3>Thanks for the feedback.</h3>
-      <p v-if="helped">
+      <p v-if="helped" class="tool-hint">
         You can also <a href="https://ko-fi.com/haaihond" target="_blank" rel="noopener noreferrer">support the wiki on Ko-fi</a>.
       </p>
-      <p v-else>
+      <p v-else class="tool-hint">
         <a :href="withBase(siteRoutes.troubleshooting + '#_9-when-to-seek-further-help')" target="_blank" rel="noopener noreferrer">Prepare a support request</a>
         or tell the wiki maintainer what you tried:
         <slot />
@@ -70,30 +70,11 @@ onBeforeUnmount(() => request?.abort())
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 24px;
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid var(--vp-c-border);
+  padding-top: 16px;
+  border-top: 1px solid var(--color-fd-border);
 }
-.doctor-feedback > div:first-child { flex: 1 1 260px; }
-.doctor-feedback h3 { font-size: 15px; font-weight: 650; }
-.doctor-feedback p {
-  margin: 4px 0 0;
-  color: var(--vp-c-text-2);
-  font-size: 13px;
-  line-height: 1.6;
-}
+.doctor-feedback > div:first-child { display: grid; gap: 4px; flex: 1 1 250px; }
+.doctor-feedback h3 { font-size: 15px; }
 .doctor-feedback > p { flex-basis: 100%; }
-.doctor-feedback a { color: var(--doctor-ink); text-decoration: underline; text-underline-offset: 3px; }
-.feedback-buttons { display: flex; gap: 8px; }
-.feedback-buttons button {
-  min-height: 44px;
-  padding: 8px 18px;
-  border: 1px solid var(--vp-c-border);
-  border-radius: 10px;
-  background: var(--vp-c-bg-elv);
-  font-size: 14px;
-  font-weight: 600;
-}
-.feedback-buttons button:hover { border-color: var(--doctor-ink); }
-.feedback-buttons button:disabled { cursor: progress; opacity: .7; }
+.doctor-feedback [role="alert"] { color: var(--tool-danger); }
 </style>

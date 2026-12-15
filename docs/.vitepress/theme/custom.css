@@ -1,194 +1,176 @@
+/* Notebook owns layout, navigation and prose. Existing Vue tools and Markdown
+   extensions use these aliases, not an additional VitePress theme. */
 :root {
-  --vp-c-brand-1: #6b16ed;
-  --vp-c-brand-2: #580fd4;
-  --vp-c-brand-3: #4608b7;
-  --vp-c-brand-soft: rgba(107, 22, 237, 0.1);
-  --vp-c-bg: #f5f5f5;
-  --vp-c-bg-alt: #f1f1f1;
-  --vp-c-bg-elv: #ffffff;
-  --vp-c-bg-soft: #eaeaea;
-  --vp-c-border: #e0e0e0;
-  --vp-c-divider: #e6e6e6;
-  --vp-c-gutter: #f1f1f1;
-  --vp-c-text-1: #14171c;
-  --vp-c-text-2: #565d68;
-  --vp-c-text-3: #818894;
-  --vp-sidebar-bg-color: #f1f1f1;
-  --vp-font-family-base: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --vp-font-family-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-  --vp-sidebar-width: 296px;
+  --vp-c-bg: var(--color-fd-background);
+  --vp-c-bg-soft: var(--color-fd-muted);
+  --vp-c-bg-alt: var(--color-fd-secondary);
+  --vp-c-bg-elv: var(--color-fd-popover);
+  --vp-c-text-1: var(--color-fd-foreground);
+  --vp-c-text-2: var(--color-fd-muted-foreground);
+  --vp-c-text-3: var(--color-fd-muted-foreground);
+  --vp-c-border: var(--color-fd-border);
+  --vp-c-divider: var(--color-fd-border);
+  --vp-c-brand-1: var(--color-fd-primary);
+  --vp-c-brand-2: var(--color-fd-primary);
+  --vp-c-brand-3: var(--tool-action);
+  --vp-c-brand-soft: var(--color-fd-accent);
+  --vp-font-family-base: Inter, ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-mono: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  --color-fd-muted-foreground: #626269;
+  color-scheme: light;
+  scroll-padding-top: 114px;
 }
 
-.dark {
-  --vp-c-brand-1: #c084fc;
-  --vp-c-brand-2: #a855f7;
-  --vp-c-brand-3: #d8b4fe;
-  --vp-c-brand-soft: rgba(192, 132, 252, 0.16);
-  --vp-c-bg: #121212;
-  --vp-c-bg-alt: #191919;
-  --vp-c-bg-elv: #1e1e1e;
-  --vp-c-bg-soft: #212121;
-  --vp-c-border: #2e2e2e;
-  --vp-c-divider: #292929;
-  --vp-c-gutter: #191919;
-  --vp-c-text-1: #f2f4f7;
-  --vp-c-text-2: #b7bbc2;
-  --vp-c-text-3: #858b94;
-  --vp-sidebar-bg-color: #191919;
+:root.dark {
+  --color-fd-muted-foreground: #acabb5;
+  color-scheme: dark;
+}
+body { font-family: var(--vp-font-family-base); -webkit-font-smoothing: antialiased; }
+button:enabled { cursor: pointer; }
+:where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 3px;
+}
+::selection { background: color-mix(in srgb, var(--color-fd-primary) 24%, transparent); }
+
+.skip-to-doc {
+  position: fixed;
+  z-index: 99;
+  inset: 8px auto auto 8px;
+  transform: translateY(calc(-100% - 16px));
+  border-radius: 6px;
+  background: var(--tool-action);
+  padding: 8px 14px;
+  color: white;
+}
+.skip-to-doc:focus { transform: none; }
+#nd-page:focus { outline: none; }
+#nd-page { min-width: 0; overflow-wrap: anywhere; }
+#nd-subnav [data-header-body] > :first-child { white-space: nowrap; }
+#nd-subnav img { border: 0; border-radius: 0; box-shadow: none; object-fit: contain; }
+#nd-subnav [data-header-body] { align-items: center; }
+#nd-subnav button:focus-visible, #nd-notebook-layout [data-toc-popover-trigger]:focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -2px;
+}
+/* The full-width header spans all five grid columns. A min-content
+   gutter otherwise takes the width of the social links out of the editor. */
+@media (min-width: 768px) {
+  #nd-notebook-layout {
+    --wiki-gutter: max(0px, (100% - var(--fd-layout-width, 97rem)) / 2);
+    grid-template-columns: var(--wiki-gutter) var(--fd-sidebar-col) minmax(0, 1fr) var(--fd-toc-width) var(--wiki-gutter) !important;
+  }
+}
+#nd-notebook-layout.wiki-workspace { --fd-toc-width: 0px; }
+#nd-notebook-layout.wiki-workspace #nd-page { padding-top: clamp(24px, 3.4vw, 48px); }
+#nd-sidebar [data-theme-toggle] { display: inline-flex; }
+/* Radix may keep the closing drawer and its scrim in the DOM after
+   focus has already returned to the header. Don't swallow the next tap. */
+#nd-sidebar-mobile[data-state="closed"],
+div[data-state="closed"]:has(+ #nd-sidebar-mobile) { pointer-events: none; }
+#nd-sidebar-mobile > div:first-child > [data-mobile-sidebar-toggle] { padding-inline: 0; }
+#nd-sidebar-mobile [aria-label="Ko-fi"], #nd-sidebar-mobile [aria-label="GitHub"],
+#nd-sidebar-mobile [aria-label="Discord"] { flex-shrink: 0; }
+#nd-sidebar-mobile a:is([aria-label="Discord"], [aria-label="GitHub"]) span { display: none; }
+#nd-sidebar-mobile > div:first-child { padding-inline: 12px; }
+[data-header-body] [aria-label="Ko-fi"] { white-space: nowrap; }
+@media (min-width: 768px) and (max-width: 1110px) {
+  #nd-subnav button[data-search-full] { max-width: 31vw; }
+  #nd-subnav a:is([aria-label="Discord"], [aria-label="GitHub"]) span { display: none; }
+}
+@media (min-width: 1280px) {
+  :root { scroll-padding-top: 76px; }
 }
 
-html {
-  scroll-behavior: smooth;
-  scrollbar-gutter: stable;
+/* Account for VitePress' Markdown wrapper when applying Fumadocs typography. */
+.wiki-content > div > div > :first-child { margin-block-start: 0; }
+.shared-setup { display: grid; gap: 8px; margin-bottom: 24px; }
+.shared-setup p { max-width: 700px; font-size: 15px; }
+.wiki-content :where(h1, h2, h3, h4):not(.not-prose *) { letter-spacing: -0.022em; }
+.wiki-content :where(h1, h2, h3, h4, h5, h6):has(.header-anchor) { position: relative; }
+.wiki-content a.header-anchor {
+  position: absolute;
+  left: -0.85em;
+  top: 0;
+  color: var(--color-fd-primary);
+  text-decoration: none;
+  opacity: 0;
 }
-
-body {
-  background: var(--vp-c-bg);
-  text-rendering: optimizeLegibility;
-  text-wrap: pretty;
+.wiki-content a.header-anchor::after { content: '#'; }
+.wiki-content :is(h1,h2,h3,h4,h5,h6):hover .header-anchor, .wiki-content a.header-anchor:focus-visible { opacity: 1; }
+.wiki-content .custom-block {
+  border: 1px solid var(--color-fd-border);
+  padding: 16px 20px;
+  background: var(--color-fd-muted);
+  border-radius: 10px;
 }
-
-::selection {
-  background: color-mix(in srgb, var(--vp-c-brand-1) 24%, transparent);
+.wiki-content .custom-block > :first-child { margin-top: 0; font-weight: 600; }
+.wiki-content .custom-block > :last-child { margin-bottom: 0; }
+.wiki-content .custom-block.tip .custom-block-title { color: var(--tool-success); }
+.wiki-content .custom-block.warning .custom-block-title { color: var(--tool-warning); }
+.wiki-content .custom-block.danger .custom-block-title { color: var(--tool-danger); }
+.wiki-content :where(table):not(.not-prose *) {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+  border-radius: 8px;
 }
-
-/* Reading canvas */
-.VPDoc .content-container {
-  max-width: 820px;
+.wiki-content table:not(.not-prose *) :where(td,th) {
+  min-width: min(155px, 38vw);
+  border-color: var(--color-fd-border);
+  padding: 10px 12px;
+  overflow-wrap: break-word;
+  vertical-align: top;
 }
-
-/* Tool workspaces need room for multi-pane editors without widening articles. */
-.tools-page .VPDoc .content-container {
-  max-width: 1240px;
-}
-
-.VPDoc:has(.vp-doc._tools) > .container {
-  max-width: 1240px;
-}
-
-.VPDoc:has(.vp-doc._tools) .aside {
-  display: none !important;
-}
-
-.VPDoc:has(.vp-doc._tools) .content {
-  width: 100%;
+.wiki-content table:not(.not-prose *) th { color: var(--color-fd-foreground); }
+.wiki-content :not(pre) > code:not(.not-prose *) { white-space: normal; overflow-wrap: anywhere; }
+.wiki-content div[class*='language-'] {
+  position: relative;
   min-width: 0;
-}
-
-.VPDoc:has(.vp-doc._tools) .content-container {
-  width: 100%;
-  max-width: 1240px !important;
-}
-
-.tools-page .vp-doc._tools > h1,
-.tools-page .vp-doc._tools > p {
-  max-width: 780px;
-}
-
-.vp-doc {
-  color: var(--vp-c-text-1);
-  font-size: 16px;
-}
-
-.vp-doc h1 {
-  margin: 0 0 24px;
-  color: var(--vp-c-text-1);
-  font-size: clamp(2rem, 3vw, 2.35rem);
-  font-weight: 720;
-  letter-spacing: -0.04em;
-  line-height: 1.12;
-}
-
-.vp-doc h2 {
-  margin-top: 48px;
-  padding-top: 0;
-  border-top: 0;
-  font-size: 24px;
-  letter-spacing: -0.025em;
-}
-
-.vp-doc h3 {
-  margin-top: 34px;
-  font-size: 19px;
-  letter-spacing: -0.015em;
-}
-
-.vp-doc p,
-.vp-doc li {
-  line-height: 1.78;
-}
-
-.vp-doc p {
-  margin: 18px 0;
-}
-
-.vp-doc a {
-  color: var(--vp-c-text-1);
-  font-weight: 520;
-  text-decoration-color: var(--vp-c-brand-1);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
-}
-
-.vp-doc a:hover {
-  color: var(--vp-c-brand-1);
-}
-
-.vp-doc :not(pre) > code {
-  border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 16%, var(--vp-c-border));
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--vp-c-brand-soft) 54%, var(--vp-c-bg-soft));
-  color: var(--vp-c-brand-1);
-  font-size: 0.875em;
-}
-
-.vp-doc div[class*='language-'] {
-  border: 1px solid var(--vp-c-border);
+  margin-block: 20px;
   border-radius: 10px;
-  box-shadow: none;
-}
-
-.vp-doc table {
-  display: table;
-  width: 100%;
-  margin: 26px 0;
-  border: 1px solid var(--vp-c-border);
-  border-radius: 10px;
+  border: 1px solid var(--color-fd-border);
   overflow: hidden;
+  background: var(--color-fd-muted);
 }
-
-.vp-doc tr:nth-child(2n) {
-  background: var(--vp-c-bg-soft);
+.wiki-content div[class*='language-'] pre {
+  padding: 14px 0;
+  overflow: auto;
+  margin: 0;
+  font: 13px/1.65 var(--vp-font-family-mono);
 }
-
-.vp-doc th {
-  background: var(--vp-c-bg-alt);
+.wiki-content div[class*='language-'] pre code { padding: 0; display: block; min-width: max-content; }
+.wiki-content div[class*='language-'] .line { display: inline-block; min-height: 1em; }
+.wiki-content .line-numbers-mode pre { padding-inline-start: 36px !important; }
+.wiki-content :is(figure, table, pre)[tabindex="0"]:focus-visible {
+  outline: 2px solid var(--color-fd-primary);
+  outline-offset: -2px;
 }
-
-.vp-doc th,
-.vp-doc td {
-  padding: 11px 13px;
-  border-color: var(--vp-c-border);
+.wiki-content .line-numbers-wrapper {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 36px;
+  padding: 14px 8px;
+  text-align: end;
+  font: 13px/1.65 var(--vp-font-family-mono);
+  background: var(--color-fd-card);
+  color: var(--color-fd-muted-foreground);
 }
-
-@media (min-width: 769px) {
-  .settings-overview-page .vp-doc table:first-of-type {
-    table-layout: fixed;
-  }
-
-  .settings-overview-page .vp-doc table:first-of-type th:first-child {
-    width: 16%;
-  }
+.wiki-content div[class*='language-'] .lang { display: none; }
+.wiki-content div[class*='language-'] > button.copy {
+  position: absolute;
+  z-index: 1;
+  inset: 6px 6px auto auto;
+  padding: 4px 8px;
+  font-size: 12px;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 6px;
+  background: var(--color-fd-background);
 }
-
-.vp-doc .custom-block {
-  border-width: 1px;
-  border-radius: 10px;
-}
-
-.vp-doc img {
-  border-radius: 10px;
-}
+button.copy::before { content: 'Copy'; }
+button.copy.copied::before { content: 'Copied'; }
+:lang(nl) button.copy::before { content: 'Kopieer'; }
+:lang(nl) button.copy.copied::before { content: 'Gekopieerd'; }
 
 .platform-badge {
   display: inline-flex;
@@ -197,160 +179,110 @@ body {
   padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--platform-color, var(--vp-c-brand-1)) 38%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--platform-color, var(--vp-c-brand-1)) 11%, transparent);
-  color: var(--platform-color, var(--vp-c-brand-1));
+  background: color-mix(in srgb, var(--platform-color, var(--vp-c-brand-1)) 10%, transparent);
+  color: color-mix(in srgb, var(--platform-color, var(--vp-c-brand-1)) 60%, var(--color-fd-foreground));
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1.5;
   vertical-align: 0.1em;
   white-space: nowrap;
 }
-
 .platform-badge--android-tv { --platform-color: #3b82f6; }
-.platform-badge--android-mobile,
-.platform-badge--mobile { --platform-color: #16a36a; }
+.platform-badge--android-mobile, .platform-badge--mobile { --platform-color: #16a36a; }
 .platform-badge--ios { --platform-color: #8b5cf6; }
 .platform-badge--webos { --platform-color: #e14377; }
 .platform-badge--tizen { --platform-color: #00a6a6; }
 .platform-badge--windows { --platform-color: #0078d4; }
 .platform-badge--multi { --platform-color: #4f70d9; }
-
 .mermaid-diagram {
   overflow-x: auto;
-  margin: 28px 0;
-  padding: clamp(18px, 4vw, 28px);
+  margin: 24px 0;
+  padding: clamp(12px, 3vw, 24px);
   border: 1px solid var(--vp-c-border);
   border-radius: 10px;
   background: var(--vp-c-bg-soft);
 }
+.mermaid-diagram .mermaid-diagram__output { display: block; width: min(100%, 780px); min-width: 520px; height: auto; margin: 0 auto; }
+.mermaid-diagram .mermaid-diagram__output--dark, .dark .mermaid-diagram .mermaid-diagram__output--light { display: none; }
+.dark .mermaid-diagram .mermaid-diagram__output--dark { display: block; }
+.wiki-meta { margin-block: 36px 8px; }
+.page-details { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--color-fd-muted-foreground); }
+.page-details a:hover { color: var(--color-fd-primary); }
 
-.mermaid-diagram__output {
-  display: block;
-  width: min(100%, 780px) !important;
-  height: auto;
-  margin: 0 auto;
+/* Home uses Coolify's callouts and media cards, with Nuvio's own artwork. */
+.wiki-home { container-type: inline-size; }
+.wiki-home h1 { line-height: 1.25; letter-spacing: -.03em; margin-bottom: 12px; }
+.wiki-home .wiki-media-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.wiki-home .wiki-link-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+.wiki-home .wiki-link-grid a { min-height: 40px; }
+.wiki-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-bottom: 1px solid var(--color-fd-border);
+  background: radial-gradient(circle, rgb(121 90 225 / .1), transparent 80%), var(--color-fd-background);
 }
-
-.mermaid-diagram__output--dark {
-  display: none;
+.wiki-art::before {
+  position: absolute;
+  inset: 0;
+  content: '';
+  opacity: .4;
+  background: radial-gradient(circle, color-mix(in srgb, var(--color-fd-foreground) 34%, transparent) .65px, transparent .8px) 50% 50% / 10px 10px;
+  mask-image: radial-gradient(ellipse, black, transparent 80%);
 }
-
-.dark .mermaid-diagram__output--light {
-  display: none;
+.wiki-art-orbits {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 31%;
+  aspect-ratio: 1;
+  background: var(--color-fd-background);
+  box-shadow: 0 4px 14px rgb(68 34 134 / .15), 0 0 0 1px var(--color-fd-border);
+  border-radius: 24%;
+  transform: rotate(-9deg);
 }
-
-.dark .mermaid-diagram__output--dark {
-  display: block;
+.wiki-art-orbits img { width: 61%; height: auto; margin-inline-start: 6%; }
+.wiki-art-devices { width: 65%; aspect-ratio: 1.8; position: relative; }
+.wiki-art-screen, .wiki-art-phone {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 3px solid #484257;
+  border-radius: 7px;
+  background: linear-gradient(145deg, #332650, #100e1a);
+  box-shadow: 0 4px 10px rgb(24 9 44 / .22);
 }
-
-/* Right-hand table of contents and source actions. */
-.VPDocAsideOutline .outline-title {
-  color: var(--vp-c-text-2);
-  font-size: 13px;
-  font-weight: 530;
+.wiki-art-screen { inset: 0 12% 12% 0; }
+.wiki-art-screen::after { position: absolute; content: ''; width: 42%; height: 5px; background: #666174; border-radius: 8px; bottom: -10px; }
+.wiki-art-screen img { width: 25%; }
+.wiki-art-phone { inset: 27% 2% 0 auto; aspect-ratio: .56; }
+.wiki-art-phone img { width: 52%; }
+.wiki-art-tools { position: relative; width: 95%; }
+.wiki-art-tools img { width: 100%; transform: rotate(-10deg); }
+@container (max-width: 680px) {
+  .wiki-home .wiki-link-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .wiki-home .wiki-media-grid { gap: 10px; }
+  .wiki-home .wiki-media-grid h3 { font-size: 14px; }
 }
-
-.VPDocAsideOutline .outline-link {
-  padding: 5px 0;
-  color: var(--vp-c-text-3);
-  font-size: 13px;
-  line-height: 1.35;
+@container (max-width: 520px) {
+  .wiki-home .wiki-link-grid, .wiki-home .wiki-media-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .wiki-home .wiki-media-grid > a { display: flex; align-items: center; }
+  .wiki-home .wiki-media-grid > a .wiki-art { width: 36%; max-width: 130px; border-bottom: 0; border-right: 1px solid var(--color-fd-border); }
 }
-
-.VPDocAsideOutline .outline-link:hover,
-.VPDocAsideOutline .outline-link.active {
-  color: var(--vp-c-brand-1);
-}
-
-.VPDocAsideOutline .outline-marker {
-  width: 1px;
-  background: var(--vp-c-brand-1);
-}
-
-
-.VPDocFooter {
-  margin-top: 58px;
-}
-
-.VPDocFooter .prev,
-.VPDocFooter .next {
-  border-radius: 10px;
-}
-
-.back-to-top-wrap {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 42px;
-  padding-top: 18px;
-  border-top: 1px solid var(--vp-c-divider);
-}
-
-.back-to-top {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  border: 0;
-  background: transparent;
-  color: var(--vp-c-brand-1);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 560;
-  cursor: pointer;
-}
-
-.VPFooter {
-  border-top: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg-alt);
-}
-
-
-@media (max-width: 959.98px) {
-  :root {
-    --vp-nav-height: 64px;
-  }
-
-
-
-
-  .VPDoc {
-    padding-top: 20px;
-  }
-
-  .vp-doc h1 {
-    font-size: 2rem;
-  }
-
-  .vp-doc table {
-    display: block;
-  }
-
-  .mermaid-diagram {
-    margin: 20px -8px;
-    padding: 16px 12px;
-  }
-
-  .mermaid-diagram__output {
-    min-width: 560px;
-  }
+@media (max-width: 767px) {
+  .wiki-content a.header-anchor { position: static; float: right; opacity: .5; font-size: .75em; padding-inline: 6px; }
+  #nd-page .prose { font-size: 15px; }
+  #nd-subnav :is([data-search], [data-mobile-sidebar-toggle]) { width: 42px; height: 42px; }
+  #nd-sidebar-mobile :is([data-theme-toggle], [data-mobile-sidebar-toggle]) { width: 42px; height: 42px; flex-shrink: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-
-  *,
-  *::before,
-  *::after {
+  *, *::before, *::after {
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
-}
-
-/* Hide VitePress native search UI — our NuvioSearch replaces it */
-.VPNavBarSearch,
-.VPLocalSearchBox {
-  display: none !important;
 }

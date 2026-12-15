@@ -5,8 +5,9 @@ aside: false
 pageClass: configuration-profiles-page
 ---
 
-# Configuration Profiles
-
-Build an editable Nuvio setup or open one that somebody shared with you. Shared profiles contain only non-secret preferences and credential placeholders.
+<header class="wiki-tool not-prose shared-setup">
+  <h1>Configuration Profiles</h1>
+  <p class="tool-muted">Build a setup or enter a code someone shared with you. Shared profiles contain preferences, not credentials.</p>
+</header>
 
 <NuvioConfigurationProfiles standalone />

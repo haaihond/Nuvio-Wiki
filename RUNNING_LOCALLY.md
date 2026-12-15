@@ -26,6 +26,10 @@ git --version
 
 ## 2. Download the project
 
+**Using a source ZIP?** Extract it, open a terminal in its `Nuvio-Wiki` folder and skip to step 3. Cloning the remote repository instead would leave out local changes that haven’t been pushed.
+
+To start from GitHub:
+
 ```bash
 git clone https://github.com/haaihond/Nuvio-Wiki.git
 cd Nuvio-Wiki
@@ -41,7 +45,7 @@ This is the shortest path. It does not require API keys or the backend.
 
 #### Windows launcher
 
-Double-click `Start Nuvio Wiki.cmd` in the project folder. The launcher:
+If your existing checkout has the optional, untracked `Start Nuvio Wiki.cmd`, double-click it in the project folder. For a fresh clone or source ZIP, use the terminal steps below. The launcher:
 
 1. Checks that Node.js is installed.
 2. Installs the website dependencies when needed.
@@ -111,6 +115,8 @@ This runs:
 
 VitePress forwards its configured backend API requests to port `3001`. The first AI request can take longer while File Search prepares the documentation index.
 
+Open the frontend at the exact origin in `ALLOWED_ORIGIN`. For local Trakt or Simkl sign-in, register the corresponding callback on the **frontend**, not port 3001: `http://localhost:5173/api/trakt/callback` or `http://localhost:5173/api/simkl/callback`. The development server also handles `/setup/CODE` links like the production reverse proxy.
+
 Press `Ctrl+C` once to stop both processes.
 
 ## 4. Verify the local environment
@@ -141,6 +147,11 @@ Run these from the repository root unless noted otherwise.
 | `npm run dev` | Start the website and backend together |
 | `npm run docs:build` | Build the production website and validate internal links |
 | `npm run docs:preview` | Preview the most recent production build locally |
+| `npm run check:notebook` | Type-check the Notebook shell, its framework adapter and the Vue tools |
+| `npm run test:notebook` | Exercise the most recent build with Chromium on loopback |
+| `npm run test:wiki-proxy` | Test the VitePress dev server at `/wiki/` against a temporary backend. Stop any local server on port 3001 first. |
+| `npm run test:badge-editor` | Check badge matching, serialization and keyword rules |
+| `npm run test:badge-browser` | Exercise editing, touch layouts, downloads and imports on the latest build |
 | `npm --prefix server test` | Run the backend tests |
 
 Additional focused tests are available in the root `package.json` for AI Markdown, the badge editor, Media Bridge, configuration profiles, and profile transfer.
@@ -204,3 +215,50 @@ npm run docs:build
 ```
 
 This renders the site and checks its internal links. Run the focused test commands relevant to any application code you changed.
+
+## Documentation shell and tools
+
+The shell uses Coolify Docs' Fumadocs Notebook layout. Its implementation
+and attributions are listed in [third-party notices](THIRD_PARTY_NOTICES.md).
+VitePress still owns Markdown, routes, translations, local search and the Vue
+tool components. No Coolify control panel, terminal or separate app server is
+needed. The Vue article stays mounted inside the same Notebook content slot
+when the reader changes theme, opens a menu or switches tools.
+
+- Open `/tools` for the directory, or go straight to a tool such as
+  `/tools#configuration-profiles`. Move between tools to keep drafts in the
+  current tab. Save important work before refreshing or leaving the page.
+- The [Badge Editor](http://localhost:5173/tools#badge-editor) runs without
+  the backend. Its working set uses local storage at the current origin.
+  Undo history and test titles stay in memory. Export a JSON file for backups
+  or to move between browsers. Importing JSON never publishes a file.
+- The starter set links to NardBadges images; offline, the editor renders
+  text labels. Arbitrary image URLs from imports require an explicit preview
+  action. URL import requires HTTPS and permission from the remote host.
+  The editor runs matching in a dedicated web worker with a time limit.
+- Static preview supports the UI and client-only actions, not the server APIs.
+  Use the complete local environment above for the connected workflows.
+- The sidebar uses the existing generated English/Dutch guide trees.
+  `docs/.vitepress/theme/toolCatalog.ts` defines the public tool IDs used by
+  the sidebar, search and directory. Keep IDs stable for bookmarked links.
+- After installing dependencies, run `npm run check:notebook`, then
+  `npm run docs:build` and `npm run test:notebook`. These browser checks
+  use only local test responses for APIs and never sign in to a real account.
+  If Puppeteer needs a browser, follow the same setup as for Mermaid.
+  Run the tool unit suites **after** building, since guide checks inspect
+  the rendered output. Also run `npm run test:badge-browser` and
+  `npm run test:wiki-proxy` for changes to tools or proxy routes.
+
+### Base paths and API routes
+
+`VITEPRESS_BASE` applies to pages and static assets, **not** to the API.
+Keep the same value for the build and its browser tests. For example, with
+`VITEPRESS_BASE=/wiki/`, status is at `/wiki/status` but reads `/api/status`
+on the same origin. The API proxy and OAuth callbacks stay at `/api/…`.
+
+The local proxy test checks the actual dev server, the status page and the
+shared setup redirect at `/wiki/setup/ABC234` with a disposable backend. It
+does not exercise external services or authorize any accounts. Production
+is configured for `/`; hosting under another path also needs matching
+static-file and shared-link rewrites. A static preview alone cannot verify
+those production routes.

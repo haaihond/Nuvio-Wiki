@@ -17,7 +17,7 @@ const request = new AbortController()
 onMounted(async () => {
   const timeout = setTimeout(() => request.abort(), 8_000)
   try {
-    const response = await fetch(withBase('/api/status') + '?provider=ibbylabs', {
+    const response = await fetch('/api/status?provider=ibbylabs', {
       headers: { Accept: 'application/json' }, signal: request.signal, cache: 'no-store'
     })
     status.value = response.ok ? monitorState(await response.json()) : 'unknown'
@@ -31,7 +31,7 @@ onBeforeUnmount(() => request.abort())
 </script>
 
 <template>
-  <div class="monitor" :class="{ incident: status === 'outage' || status === 'degraded' }" role="status">
+  <div class="monitor tool-hint" :class="{ incident: status === 'outage' || status === 'degraded' }" role="status">
     <Icon name="status" />
     <span>{{ messages[status] }} <a :href="withBase(siteRoutes.status)" target="_blank" rel="noopener noreferrer">View status</a></span>
   </div>
@@ -42,16 +42,10 @@ onBeforeUnmount(() => request.abort())
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  margin-bottom: 20px;
   padding: 12px 14px;
-  border: 1px solid var(--vp-c-border);
-  border-radius: 12px;
-  color: var(--vp-c-text-2);
-  background: var(--vp-c-bg-elv);
-  font-size: 13px;
-  line-height: 1.6;
+  border-radius: 8px;
+  background: var(--color-fd-muted);
 }
-.monitor svg { flex: none; }
-.monitor.incident { background: var(--vp-c-warning-soft); color: var(--vp-c-text-1); }
-.monitor a { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+.monitor svg { flex: none; width: 18px; height: 18px; }
+.monitor.incident { color: var(--tool-warning); background: color-mix(in srgb, currentColor 8%, transparent); }
 </style>

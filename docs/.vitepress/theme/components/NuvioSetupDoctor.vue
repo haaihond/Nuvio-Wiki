@@ -46,7 +46,7 @@ function goTo(next: Stage, index = 0) {
   checkIndex.value = index
   copyState.value = 'idle'
   nextTick(() => {
-    root.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    if (root.value && root.value.getBoundingClientRect().top < 120) root.value.scrollIntoView({ block: 'start', behavior: 'instant' })
     heading.value?.focus({ preventScroll: true })
   })
 }
@@ -127,40 +127,28 @@ async function copySteps() {
 </script>
 
 <template>
-  <main ref="root" class="setup-doctor">
+  <div ref="root" class="wiki-tool not-prose setup-doctor">
     <header class="doctor-heading">
-      <div class="wordmark">
-        <svg class="logo" viewBox="0 0 48 48" fill="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="doctor-brand" x1="5" y1="0" x2="44" y2="48" gradientUnits="userSpaceOnUse">
-              <stop stop-color="#9586ff" /><stop offset=".52" stop-color="#753de9" /><stop offset="1" stop-color="#5212c7" />
-            </linearGradient>
-          </defs>
-          <rect x="1" y="1" width="46" height="46" rx="14" fill="url(#doctor-brand)" />
-          <path d="M16 12h-3a2 2 0 0 0-2 2v5a9 9 0 0 0 18 0v-5a2 2 0 0 0-2-2h-3m-4 16v1.5a8 8 0 0 0 16 0V26"
-            stroke="white" stroke-width="2.7" stroke-linecap="round" />
-          <circle cx="36" cy="22.5" r="3.5" stroke="white" stroke-width="2.5" />
-          <path d="M18 15.5v7l6-3.5z" fill="#dbd0ff" />
-        </svg>
+      <div class="heading">
         <h1>Setup Doctor</h1>
+        <p class="tool-muted">Find a fix for setup, playback or sync problems in Nuvio.</p>
       </div>
-      <div class="header-links">
-        <a :href="withBase(siteRoutes.status)" target="_blank" rel="noopener noreferrer">
-          <Icon name="status" /><span>Service status</span><Icon name="external" />
+      <div class="tool-group">
+        <a class="tool-btn tool-btn--sm" :href="withBase(siteRoutes.status)" target="_blank" rel="noopener noreferrer">
+          <Icon name="status" />Service status
         </a>
-        <a :href="withBase(siteRoutes.troubleshooting)" target="_blank" rel="noopener noreferrer">
-          <Icon name="guide" />Full guide<Icon name="external" />
+        <a class="tool-btn tool-btn--sm" :href="withBase(siteRoutes.troubleshooting)" target="_blank" rel="noopener noreferrer">
+          <Icon name="guide" />Troubleshooting
         </a>
       </div>
     </header>
 
     <nav aria-label="Setup Doctor progress" class="progress">
       <ol>
-        <li v-for="(label, index) in stages" :key="label"
-          :class="{ complete: index < stages.indexOf(stage), current: stage === label }">
+        <li v-for="(label, index) in stages" :key="label">
           <button type="button" :disabled="stage === label || index > lastStage" :aria-current="stage === label ? 'step' : undefined"
-            @click="goTo(label)">
-            <span class="step-number" aria-hidden="true">
+            :class="{ complete: index < stages.indexOf(stage) }" @click="goTo(label)">
+            <span aria-hidden="true">
               <Icon v-if="index < stages.indexOf(stage)" name="check" />
               <template v-else>{{ index + 1 }}</template>
             </span>
@@ -170,34 +158,39 @@ async function copySteps() {
       </ol>
     </nav>
 
-    <section v-if="stage === 'Device'" aria-labelledby="doctor-heading">
-      <h2 id="doctor-heading" ref="heading" tabindex="-1">Where are you using Nuvio?</h2>
-      <p class="lead">Pick the device running the app. If you use a streaming stick, choose that instead of the TV.</p>
+    <section v-if="stage === 'Device'" class="tool-stack" aria-labelledby="doctor-heading">
+      <div class="heading">
+        <h2 id="doctor-heading" ref="heading" tabindex="-1">Which device runs Nuvio?</h2>
+        <p class="tool-muted">If you use a streaming stick, choose the stick rather than the TV.</p>
+      </div>
       <div class="devices">
-        <button v-for="device in platforms" :key="device.id" type="button" class="device"
+        <button v-for="device in platforms" :key="device.id" type="button" class="tool-panel device"
           :aria-current="platform?.id === device.id ? 'true' : undefined" @click="choosePlatform(device)">
           <DeviceArtwork :id="device.id" />
-          <strong>{{ device.label }}</strong>
-          <span>{{ device.detail }}</span>
-          <Icon v-if="platform?.id === device.id" name="check" class="selected-mark" />
+          <span>
+            <strong>{{ device.label }}</strong>
+            <span class="tool-hint">{{ device.detail }}</span>
+          </span>
+          <Icon v-if="platform?.id === device.id" name="check" class="selected" />
         </button>
       </div>
-      <p class="hint-link">
+      <p class="note tool-hint">
         <Icon name="info" />
-        <span>Not sure which one to pick? <a :href="withBase(siteRoutes.installation)" target="_blank" rel="noopener noreferrer">Check the installation guides</a>.</span>
+        <span>Not sure? <a :href="withBase(siteRoutes.installation)" target="_blank" rel="noopener noreferrer">Compare installation guides</a>.</span>
       </p>
     </section>
 
-    <div v-if="platform" :class="{ workspace: inDiagnosis }">
-      <div class="primary">
-        <section v-if="stage === 'Issue'" aria-labelledby="doctor-heading">
-          <div class="issue-heading">
-            <h2 id="doctor-heading" ref="heading" tabindex="-1">What do you need help with?</h2>
-            <button class="device-link" type="button" :aria-label="`Change device: ${platform.label}`" @click="goTo('Device')">
-              <DeviceArtwork :id="platform.id" /> {{ platform.label }} <Icon name="edit" />
+    <div v-if="platform" v-show="stage !== 'Device'" :class="{ workspace: inDiagnosis }">
+      <div class="tool-stack">
+        <section v-if="stage === 'Issue'" class="tool-stack" aria-labelledby="doctor-heading">
+          <div class="spread tool-group">
+            <h2 id="doctor-heading" ref="heading" tabindex="-1">What’s going wrong?</h2>
+            <button type="button" class="tool-btn tool-btn--sm" :aria-label="'Change device: ' + platform.label" @click="goTo('Device')">
+              {{ platform.label }} <Icon name="edit" />
             </button>
           </div>
-          <div class="issue-picker">
+
+          <div class="picker">
             <div class="categories" role="group" aria-label="Browse issues">
               <button v-for="(label, id) in categories" :key="id" type="button"
                 :aria-pressed="!query.trim() && category === id" @click="category = id; query = ''">
@@ -205,43 +198,48 @@ async function copySteps() {
               </button>
             </div>
 
-            <div class="issues">
+            <div class="tool-stack">
               <div class="search">
                 <Icon name="search" />
-                <input ref="search" v-model="query" type="search" aria-label="Search all issues"
+                <input ref="search" v-model="query" type="search" class="tool-input" aria-label="Search all issues"
                   placeholder="Search issues, e.g. black screen" autocomplete="off" spellcheck="false"
                   maxlength="100" @keydown.esc="clearSearch" />
-                <button v-if="query" type="button" aria-label="Clear search" @click="clearSearch"><Icon name="clear" /></button>
+                <button v-if="query" type="button" class="tool-btn tool-btn--quiet tool-btn--sm" aria-label="Clear search" @click="clearSearch">
+                  <Icon name="clear" />
+                </button>
               </div>
               <label v-if="!query.trim()" class="category-select">Browse
-                <select v-model="category" aria-label="Browse issues">
+                <select v-model="category" class="tool-input" aria-label="Browse issues">
                   <option v-for="(label, id) in categories" :key="id" :value="id">{{ label }}</option>
                 </select>
               </label>
-              <p v-if="query.trim()" class="match-count" role="status">
+              <p v-if="query.trim()" class="tool-hint" role="status">
                 {{ matches.length }} {{ matches.length === 1 ? 'match' : 'matches' }} across all categories
               </p>
-              <div v-if="matches.length" class="issue-list">
-                <button v-for="item in matches" :key="item.id" type="button" class="issue"
+
+              <div v-if="matches.length" class="rows">
+                <button v-for="item in matches" :key="item.id" type="button" class="row issue"
                   :aria-current="issue?.id === item.id ? 'true' : undefined" @click="chooseIssue(item)">
-                  <span>
-                    <strong>{{ item.label }}</strong>
-                    <small>{{ item.hint }}</small>
-                  </span>
+                  <span><strong>{{ item.label }}</strong><span class="tool-hint">{{ item.hint }}</span></span>
                   <Icon :name="issue?.id === item.id ? 'check' : 'right'" />
                 </button>
               </div>
-              <div v-else class="empty">
-                <h3>No matching issues</h3>
-                <p>Try a shorter phrase like “login” or “subtitles”.</p>
-                <button type="button" class="text-action" @click="clearSearch">Clear search</button>
+              <div v-else class="tool-panel tool-stack">
+                <div class="heading">
+                  <h3>No matching issues</h3>
+                  <p class="tool-muted">Try a shorter phrase like “login” or “subtitles”.</p>
+                </div>
+                <div>
+                  <button type="button" class="tool-btn" @click="clearSearch">Clear search</button>
+                </div>
               </div>
-              <p class="contact">
+
+              <p class="tool-hint">
                 Issue missing? Tell the wiki maintainer on
                 <template v-for="(contact, i) in contacts" :key="contact.label">
                   {{ i ? ' or ' : ' ' }}<a :href="contact.href" target="_blank" rel="noopener noreferrer">{{ contact.label }}</a>
                 </template>.
-                Keep account details and private links out of your post.
+                Leave out account details and private links.
               </p>
             </div>
           </div>
@@ -249,42 +247,46 @@ async function copySteps() {
 
         <template v-if="issue && report">
           <DoctorStatus v-if="inDiagnosis && (issue.id === 'login' || issue.id === 'nothing-loads')" :key="issue.id" />
-          <section v-if="stage === 'Checks' && visit" :key="visit.check.id" aria-labelledby="doctor-heading">
-            <h2 id="doctor-heading" ref="heading" tabindex="-1">{{ visit.check.prompt }}</h2>
-            <p class="lead">{{ visit.check.hint }}</p>
-            <div class="answers">
-              <button v-for="([label], index) in visit.check.options" :key="label" type="button" class="answer"
+          <section v-if="stage === 'Checks' && visit" :key="visit.check.id" aria-labelledby="doctor-heading" class="tool-stack">
+            <div class="heading">
+              <p class="tool-hint">Check {{ checkIndex + 1 }} · {{ issue.label }}</p>
+              <h2 id="doctor-heading" ref="heading" tabindex="-1">{{ visit.check.prompt }}</h2>
+              <p class="tool-muted">{{ visit.check.hint }}</p>
+            </div>
+            <div class="rows">
+              <button v-for="([label], index) in visit.check.options" :key="label" type="button" class="row answer"
                 :aria-current="index === visit.selected ? 'true' : undefined" @click="choose(index)">
                 <span>{{ label }}</span><Icon :name="index === visit.selected ? 'check' : 'right'" />
               </button>
             </div>
           </section>
 
-          <section v-else-if="stage === 'Next steps' && result" aria-labelledby="doctor-heading">
-            <h2 id="doctor-heading" ref="heading" tabindex="-1">{{ result.title }}</h2>
-            <p class="lead">{{ result.reason }}</p>
-            <div class="prescription">
-              <ol>
-                <li v-for="(step, i) in result.steps" :key="step"><span aria-hidden="true">{{ i + 1 }}</span>{{ step }}</li>
-              </ol>
-              <div class="result-actions">
-                <a :href="guideUrl(result.guide[1])" target="_blank" rel="noopener noreferrer">
-                  {{ result.guide[0] }}<Icon name="external" />
-                </a>
-                <button type="button" class="text-action" @click="copySteps">
-                  <Icon :name="copyState === 'copied' ? 'check' : 'copy'" />
-                  <span aria-live="polite">{{ copyState === 'copied' ? 'Copied' : 'Copy steps' }}</span>
-                </button>
-              </div>
-              <a v-if="result.id === 'platform-install'" class="release-link" :href="platform.release"
-                target="_blank" rel="noopener noreferrer">Official release downloads <Icon name="external" /></a>
-              <label v-if="copyState === 'manual'" class="manual-copy">
-                Copy these steps manually:
-                <textarea ref="manualCopy" readonly rows="6" :value="stepText" />
-              </label>
+          <section v-else-if="stage === 'Next steps' && result" class="tool-stack" aria-labelledby="doctor-heading">
+            <div class="heading">
+              <h2 id="doctor-heading" ref="heading" tabindex="-1">{{ result.title }}</h2>
+              <p class="tool-muted">{{ result.reason }}</p>
             </div>
-            <p class="privacy"><Icon name="lock" />Keep API keys, passwords, pairing codes and private manifest URLs out of support requests.</p>
+            <ol class="prescription">
+              <li v-for="(step, i) in result.steps" :key="step"><span aria-hidden="true">{{ i + 1 }}</span>{{ step }}</li>
+            </ol>
+            <div class="tool-group">
+              <a class="tool-btn tool-btn--primary" :href="guideUrl(result.guide[1])" target="_blank" rel="noopener noreferrer">
+                {{ result.guide[0] }}<Icon name="external" />
+              </a>
+              <button type="button" class="tool-btn" @click="copySteps">
+                <Icon :name="copyState === 'copied' ? 'check' : 'copy'" />
+                <span aria-live="polite">{{ copyState === 'copied' ? 'Copied' : 'Copy steps' }}</span>
+              </button>
+              <a v-if="result.id === 'platform-install'" class="tool-btn" :href="platform.release"
+                target="_blank" rel="noopener noreferrer">Official release downloads <Icon name="external" /></a>
+            </div>
+            <label v-if="copyState === 'manual'" class="heading">
+              Copy these steps manually:
+              <textarea ref="manualCopy" class="tool-input" readonly rows="6" :value="stepText" />
+            </label>
+            <p class="note tool-hint"><Icon name="lock" />Keep API keys, passwords, pairing codes and private manifest URLs out of support requests.</p>
           </section>
+
           <DoctorFeedback v-if="result" v-show="stage === 'Next steps'" :key="sessionKey"
             :platform="platform" :issue="issue" :diagnosis="report">
             <template v-for="(contact, i) in contacts" :key="contact.label">
@@ -293,35 +295,33 @@ async function copySteps() {
           </DoctorFeedback>
         </template>
 
-        <nav v-if="stage !== 'Device'" class="controls" aria-label="Change selections">
-          <button type="button" class="text-action" @click="back"><Icon name="back" />Back</button>
-          <button type="button" class="text-action" @click="reset"><Icon name="reset" />Start over</button>
+        <nav class="tool-group spread controls" aria-label="Change selections">
+          <button type="button" class="tool-btn tool-btn--quiet" @click="back"><Icon name="back" />Back</button>
+          <button type="button" class="tool-btn tool-btn--quiet" @click="reset"><Icon name="reset" />Start over</button>
         </nav>
       </div>
 
-      <aside v-if="issue && inDiagnosis" class="review" aria-label="Your setup">
+      <aside v-if="issue && inDiagnosis" class="tool-stack review" aria-label="Your setup">
         <h3>Your setup</h3>
-        <button type="button" class="review-row" @click="goTo('Device')">
-          <DeviceArtwork :id="platform.id" />
-          <span><small>Device</small><strong>{{ platform.label }}</strong></span>
-          <Icon name="edit" />
-        </button>
-        <button type="button" class="review-row" @click="goTo('Issue')">
-          <span><small>Issue</small><strong>{{ issue.label }}</strong></span>
-          <Icon name="edit" />
-        </button>
-        <button v-for="({ check, selected }, index) in answered" :key="check.id" class="review-row"
-          type="button" @click="goTo('Checks', index)">
-          <span><small>{{ check.prompt }}</small><strong>{{ check.options[selected!][0] }}</strong></span>
-          <Icon name="edit" />
-        </button>
+        <div class="rows">
+          <button type="button" class="row" @click="goTo('Device')">
+            <span><span class="tool-hint">Device</span><strong>{{ platform.label }}</strong></span>
+            <Icon name="edit" />
+          </button>
+          <button type="button" class="row" @click="goTo('Issue')">
+            <span><span class="tool-hint">Issue</span><strong>{{ issue.label }}</strong></span>
+            <Icon name="edit" />
+          </button>
+          <button v-for="({ check, selected }, index) in answered" :key="check.id" class="row" type="button" @click="goTo('Checks', index)">
+            <span><span class="tool-hint">{{ check.prompt }}</span><strong>{{ check.options[selected!][0] }}</strong></span>
+            <Icon name="edit" />
+          </button>
+        </div>
       </aside>
     </div>
-    <footer class="doctor-footer">
-      <span>Community guide, not official Nuvio support.</span>
-      <a :href="withBase(siteRoutes.troubleshooting)" target="_blank" rel="noopener noreferrer">Full troubleshooting guide <Icon name="external" /></a>
-    </footer>
-  </main>
+
+    <footer class="tool-hint">A community guide, not official Nuvio support.</footer>
+  </div>
 </template>
 
 <style scoped src="./setup-doctor/doctor.css"></style>

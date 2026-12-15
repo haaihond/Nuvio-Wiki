@@ -36,7 +36,8 @@ import {
   sleep,
   waitForWriteSlot,
   type AsyncLimiter,
-  type BridgeRequestInit
+  type BridgeRequestInit,
+  type JsonResponse
 } from './transport.ts'
 
 export { requestBridgeJson } from './transport.ts'
@@ -1090,6 +1091,7 @@ export async function nuvioRpc(
   body: Record<string, any> = {}
 ): Promise<any> {
   if (connection.credentials.service !== 'nuvio') throw new Error('Expected Nuvio credentials.')
+  const credentials = connection.credentials
   const isMutation = /^sync_(?:push|delete)_/.test(name)
   const requestBody = isMutation
     ? { ...body, p_origin_client_id: body.p_origin_client_id || nuvioOriginClientId() }
@@ -1101,7 +1103,7 @@ export async function nuvioRpc(
       timeoutMs: PROVIDER_WRITE_REQUEST_TIMEOUT_MS,
       timeoutMessage: `Nuvio ${name} did not respond before the deadline.`,
       headers: {
-        apikey: connection.credentials.publicKey,
+        apikey: credentials.publicKey,
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json'
       },
@@ -1110,7 +1112,7 @@ export async function nuvioRpc(
     return data
   })
   return isMutation
-    ? nuvioWriteLimiter(connection.credentials)(request)
+    ? nuvioWriteLimiter(credentials)(request)
     : request()
 }
 
@@ -1211,12 +1213,13 @@ export async function stremioRequest(
   body: Record<string, any>
 ): Promise<any> {
   if (connection.credentials.service !== 'stremio') throw new Error('Expected Stremio credentials.')
+  const credentials = connection.credentials
   const { data } = await retryBridgeOperation(() => requestBridgeJson(
     `${STREMIO_API}/${path.replace(/^\//, '')}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ authKey: connection.credentials.authKey, ...body })
+      body: JSON.stringify({ authKey: credentials.authKey, ...body })
     }
   ))
   if (data?.error) throw new Error(errorDetail(data.error, 'Stremio request failed'))
@@ -1359,7 +1362,8 @@ async function plexRequest(
   options: RequestInit = {}
 ): Promise<JsonResponse> {
   if (connection.credentials.service !== 'plex') throw new Error('Expected Plex credentials.')
-  const url = new URL(`${connection.credentials.server.baseUrl}${path.startsWith('/') ? path : `/${path}`}`)
+  const credentials = connection.credentials
+  const url = new URL(`${credentials.server.baseUrl}${path.startsWith('/') ? path : `/${path}`}`)
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value))
   }
@@ -1367,8 +1371,8 @@ async function plexRequest(
     ...options,
     headers: {
       ...plexHeaders(
-        connection.credentials.clientIdentifier,
-        connection.credentials.server.accessToken
+        credentials.clientIdentifier,
+        credentials.server.accessToken
       ),
       'X-Plex-Pms-Api-Version': '1.0',
       ...(options.headers || {})
@@ -1519,14 +1523,15 @@ async function jellyfinRequest(
   options: RequestInit = {}
 ): Promise<JsonResponse> {
   if (connection.credentials.service !== 'jellyfin') throw new Error('Expected Jellyfin credentials.')
-  const url = new URL(`${connection.credentials.baseUrl}${path.startsWith('/') ? path : `/${path}`}`)
+  const credentials = connection.credentials
+  const url = new URL(`${credentials.baseUrl}${path.startsWith('/') ? path : `/${path}`}`)
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value))
   }
   return retryBridgeOperation(() => requestBridgeJson(url.toString(), {
     ...options,
     headers: {
-      ...jellyfinHeaders(connection.credentials.deviceId, connection.credentials.accessToken),
+      ...jellyfinHeaders(credentials.deviceId, credentials.accessToken),
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       ...(options.headers || {})
     }
@@ -1845,11 +1850,12 @@ const plexCatalogCache = new WeakMap<object, { expiresAt: number; promise: Promi
 
 async function loadPlexCatalog(connection: BridgeConnection, log?: BridgeLog): Promise<PlexCatalog> {
   if (connection.credentials.service !== 'plex') throw new Error('Expected Plex credentials.')
-  const cached = plexCatalogCache.get(connection.credentials)
+  const credentials = connection.credentials
+  const cached = plexCatalogCache.get(credentials)
   if (cached && cached.expiresAt > Date.now()) return cached.promise
 
   const promise = (async () => {
-    logTo(log, `Reading Plex libraries from ${connection.credentials.server.name}...`)
+    logTo(log, `Reading Plex libraries from ${credentials.server.name}...`)
     const { data } = await plexRequest(connection, '/library/sections')
     const sections = plexRows(data).filter(section => ['movie', 'show'].includes(String(section?.type)))
     const movies: PlexCatalogEntry[] = []
@@ -1894,11 +1900,11 @@ async function loadPlexCatalog(connection: BridgeConnection, log?: BridgeLog): P
     return { movies, shows, episodes }
   })()
 
-  plexCatalogCache.set(connection.credentials, { expiresAt: Date.now() + 30_000, promise })
+  plexCatalogCache.set(credentials, { expiresAt: Date.now() + 30_000, promise })
   try {
     return await promise
   } catch (error) {
-    plexCatalogCache.delete(connection.credentials)
+    plexCatalogCache.delete(credentials)
     throw error
   }
 }
@@ -2278,13 +2284,14 @@ async function loadJellyfinCatalog(
   log?: BridgeLog
 ): Promise<JellyfinCatalog> {
   if (connection.credentials.service !== 'jellyfin') throw new Error('Expected Jellyfin credentials.')
-  const cached = jellyfinCatalogCache.get(connection.credentials)
+  const credentials = connection.credentials
+  const cached = jellyfinCatalogCache.get(credentials)
   if (cached && cached.expiresAt > Date.now()) return cached.promise
 
   const promise = (async () => {
-    logTo(log, `Indexing the Jellyfin library on ${connection.credentials.serverName}...`)
+    logTo(log, `Indexing the Jellyfin library on ${credentials.serverName}...`)
     const rows = await jellyfinGetAll(connection, '/Items', {
-      UserId: connection.credentials.userId,
+      UserId: credentials.userId,
       Recursive: true,
       IncludeItemTypes: 'Movie,Series,Episode',
       Fields: 'ProviderIds,DateCreated',
@@ -2293,7 +2300,7 @@ async function loadJellyfinCatalog(
       EnableImages: false,
       CollapseBoxSetItems: false,
       EnableTotalRecordCount: true
-    }, `/Users/${encodeURIComponent(connection.credentials.userId)}/Items`)
+    }, `/Users/${encodeURIComponent(credentials.userId)}/Items`)
     const showsById = new Map<string, any>()
     for (const row of rows) {
       if (String(row?.Type || row?.type || '').toLowerCase() === 'series') {
@@ -2328,11 +2335,11 @@ async function loadJellyfinCatalog(
     return { movies, shows, episodes }
   })()
 
-  jellyfinCatalogCache.set(connection.credentials, { expiresAt: Date.now() + 30_000, promise })
+  jellyfinCatalogCache.set(credentials, { expiresAt: Date.now() + 30_000, promise })
   try {
     return await promise
   } catch (error) {
-    jellyfinCatalogCache.delete(connection.credentials)
+    jellyfinCatalogCache.delete(credentials)
     throw error
   }
 }
@@ -5548,7 +5555,7 @@ async function kitsuSequelContentId(contentId: string): Promise<string | null> {
             const sequel = normalizedKitsuContentId(`kitsu:${destination?.id ?? ''}`)
             if (sequel && sequel !== normalized) sequels.add(sequel)
           }
-          const rawNext = String(data?.links?.next || '').trim()
+          const rawNext: string = String(data?.links?.next || '').trim()
           if (!rawNext) {
             nextUrl = null
             continue

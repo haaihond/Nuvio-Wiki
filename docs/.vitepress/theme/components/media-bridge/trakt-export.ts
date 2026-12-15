@@ -194,18 +194,20 @@ function parseProgress(
     if (!itemMedia) continue
     const runtimeMinutes = Number(item?.movie?.runtime || item?.episode?.runtime)
     const normalized = Math.min(100, percentage)
-    bundle.progress.push({
+    const progress = {
       media: itemMedia,
-      ...(runtimeMinutes > 0
-        ? {
-            positionMs: Math.round(runtimeMinutes * 60_000 * normalized / 100),
-            durationMs: runtimeMinutes * 60_000
-          }
-        : {}),
       percentage: normalized,
       updatedAt: epochMs(item?.paused_at || item?.updated_at),
       source: provenance
-    })
+    }
+    // A runtime adds both time fields, never just one.
+    bundle.progress.push(runtimeMinutes > 0
+      ? {
+          ...progress,
+          positionMs: Math.round(runtimeMinutes * 60_000 * normalized / 100),
+          durationMs: runtimeMinutes * 60_000
+        }
+      : progress)
   }
 }
 

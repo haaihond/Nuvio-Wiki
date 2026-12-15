@@ -1,0 +1,66 @@
+/* One narrow-column breakpoint for both profile tools, including /setup/. */
+.profile-tool {
+  container: profile-tool / inline-size;
+}
+.profile-tool h2 { font-size: 18px; }
+.profile-tool h3 { font-size: 15px; }
+.profile-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.profile-workspace {
+  display: grid;
+  align-items: start;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.profile-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 6px;
+}
+.profile-field > span:first-child { font-weight: 500; }
+.profile-workspace .profile-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  padding-block: 6px;
+}
+.profile-workspace .profile-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+}
+.profile-check strong { font-weight: 500; }
+.profile-check .tool-hint { display: block; margin-top: 2px; }
+.profile-rule {
+  border-top: 1px solid var(--color-fd-border);
+  padding-top: 16px;
+}
+.profile-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 0;
+  font-size: 13px;
+}
+.profile-facts div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-content: space-between;
+}
+.profile-facts dt { color: var(--color-fd-muted-foreground); }
+.profile-facts dd { margin: 0; font-weight: 500; }
+.profile-tool .profile-error { color: var(--tool-danger); }
+
+@container profile-tool (min-width: 700px) {
+  .profile-workspace { grid-template-columns: minmax(0, 1fr) clamp(246px, 31cqi, 350px); }
+  .profile-workspace.account-first { grid-template-columns: clamp(246px, 31cqi, 350px) minmax(0, 1fr); }
+}
