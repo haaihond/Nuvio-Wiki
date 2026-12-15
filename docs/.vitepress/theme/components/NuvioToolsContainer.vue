@@ -1,367 +1,205 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, markRaw, ref, onMounted, onUnmounted } from 'vue'
+import { computed, defineAsyncComponent, h, nextTick, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
+import { withBase } from 'vitepress'
+import {
+  Activity, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowRightToLine, BadgeCheck,
+  Rocket, Check, ChevronRight, Copy, FileDown, Network, SlidersHorizontal, Stethoscope
+} from '@lucide/vue'
+import { toolFromHash, tools, type ToolId } from '../toolCatalog'
 
-type ToolId = 'quickstart' | 'badge-editor' | 'p2p' | 'sync-bridge' | 'stremio-migration' | 'configuration-profiles' | 'profile-transfer'
+const load = (loader: () => Promise<{ default: Component }>) => defineAsyncComponent({
+  loader,
+  delay: 150,
+  loadingComponent: () => h('p', { class: 'tool-muted', role: 'status' }, 'Opening tool…'),
+  errorComponent: () => h('div', { class: 'tool-stack tool-panel', role: 'alert' }, [
+    h('p', 'This tool didn’t load. Check your connection and try again.'),
+    h('button', { type: 'button', class: 'tool-btn', onClick: () => location.reload() }, 'Reload page')
+  ])
+})
 
-type ToolTab = {
-  id: ToolId
-  label: string
-  description: string
-  title: string
-  details: string
-  component: ReturnType<typeof defineAsyncComponent>
-  props: Record<string, boolean>
-  icon: string
-  workspace?: boolean
-  showHeader?: boolean
+const expanded = { defaultExpanded: true, hideTip: true, hideHeader: true }
+const editors: Record<ToolId, { component: Component; icon: Component; props?: Record<string, boolean> }> = {
+  quickstart: { icon: Rocket, component: load(() => import('./NuvioQuickstart.vue')), props: expanded },
+  p2p: { icon: Network, component: load(() => import('./P2PGenerator.vue')) },
+  'configuration-profiles': { icon: SlidersHorizontal, component: load(() => import('./NuvioConfigurationProfiles.vue')) },
+  'badge-editor': { icon: BadgeCheck, component: load(() => import('./NuvioBadgeEditor.vue')) },
+  'sync-bridge': { icon: ArrowLeftRight, component: load(() => import('./NuvioTraktBridge.vue')), props: expanded },
+  'stremio-migration': { icon: ArrowRightToLine, component: load(() => import('./StremioNuvioMigration.vue')) },
+  'profile-transfer': { icon: FileDown, component: load(() => import('./NuvioProfileTransfer.vue')) }
 }
 
-const activeTab = ref<ToolId>('quickstart')
+const groups = Array.from(new Set(tools.map(tool => tool.group)), group => ({
+  group, tools: tools.filter(tool => tool.group === group)
+}))
+const active = ref<ReturnType<typeof toolFromHash>>()
+const editor = computed(() => active.value && editors[active.value.id])
+const title = ref<HTMLElement>()
+const copied = ref<'idle' | 'copied' | 'failed'>('idle')
+let resetCopy: ReturnType<typeof setTimeout>
 
-const tabs: ToolTab[] = [
-  {
-    id: 'quickstart',
-    label: 'Quickstart Tool',
-    description: 'Set up TorBox and AIOStreams, or use PenguPlay for free.',
-    title: 'Nuvio Quickstart Tool',
-    details: 'Pick <strong>TorBox + AIOStreams</strong> or <strong>PenguPlay</strong>, then follow the steps to add it to Nuvio.',
-    component: markRaw(defineAsyncComponent(() => import('./NuvioQuickstart.vue'))),
-    props: { defaultExpanded: true, hideTip: true, hideHeader: true },
-    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="tab-icon-svg"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>`
-  },
-  {
-    id: 'badge-editor',
-    label: 'Badge Editor',
-    description: 'Build, test, import, and export stream badges.',
-    title: 'Nuvio Badge Editor',
-    details: 'Create and validate a complete badge set with live stream-title matching.',
-    component: markRaw(defineAsyncComponent(() => import('./NuvioBadgeEditor.vue'))),
-    props: {},
-    workspace: true,
-    showHeader: false,
-    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="tab-icon-svg"><path d="M4 5h10l6 7-6 7H4V5Z"/><circle cx="8" cy="12" r="1.5"/></svg>`
-  },
-  {
-    id: 'p2p',
-    label: 'P2P Setup Generator',
-    description: 'Generate keyless P2P configurations for AIOStreams.',
-    title: 'P2P Setup Generator (P2P & AIOStreams)',
-    details: 'Generate keyless P2P configurations for AIOStreams. It resolves the full <strong>Tam-Taro Complete SEL (TAMS)</strong> template for P2P mode with no debrid keys required.',
-    component: markRaw(defineAsyncComponent(() => import('./P2PGenerator.vue'))),
-    props: {},
-    workspace: true,
-    showHeader: false,
-    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="tab-icon-svg"><path d="M18 8A3 3 0 1 0 15 5a3 3 0 0 0 3 3ZM6 15a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm12 6a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm-3.5-3.5-8-4M8.5 11l8-4"/></svg>`
-  },
-  {
-    id: 'sync-bridge',
-    label: 'Sync Bridge',
-    description: 'Sync Simkl, Stremio, Trakt, and Nuvio.',
-    title: 'Sync Bridge',
-    details: 'Preview and transfer watched history, playback progress, watchlists, and collections in any direction between Simkl, Stremio, Trakt, and Nuvio—including different accounts or profiles on the same service. All sync logic runs in your browser, and The Sync Bridge never stores your passwords or other account secrets.',
-    component: markRaw(defineAsyncComponent(() => import('./NuvioTraktBridge.vue'))),
-    props: { defaultExpanded: true, hideTip: true, hideHeader: true },
-    workspace: true,
-    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="tab-icon-svg"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>`
-  },
-  {
-    id: 'stremio-migration',
-    label: 'Stremio → Nuvio',
-    description: 'Move your Stremio account into Nuvio.',
-    title: 'Stremio to Nuvio Migration',
-    details: 'Move watched movies and episodes, continue-watching progress, saved titles, and compatible installed add-ons from <strong>Stremio</strong> into a selected <strong>Nuvio</strong> profile. Existing Nuvio data is kept, and the migration runs entirely in your browser.',
-    component: markRaw(defineAsyncComponent(() => import('./StremioNuvioMigration.vue'))),
-    props: {},
-    workspace: true,
-    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="tab-icon-svg"><path d="M4 5h7v14H4zM13 12h7"/><path d="m17 8 4 4-4 4"/></svg>`
-  },
-  {
-    id: 'configuration-profiles',
-    label: 'Configuration Profiles',
-    description: 'Build a safe setup and share it with a short code.',
-    title: 'Nuvio Configuration Profiles',
-    details: 'Create an editable setup plan for add-ons and non-secret preferences, then share it without exposing credentials.',
-    component: markRaw(defineAsyncComponent(() => import('./NuvioConfigurationProfiles.vue'))),
-    props: {},
-    workspace: true,
-    showHeader: false,
-    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="tab-icon-svg"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="m17 3 4 4-9 9-5 1 1-5 9-9Z"/><path d="M14 5l4 4"/></svg>`
-  },
-  {
-    id: 'profile-transfer',
-    label: 'Profile Transfer',
-    description: 'Export or import a Nuvio profile.',
-    title: 'Nuvio Profile Transfer',
-    details: 'Export a Nuvio profile to a file, or import a profile from a saved file.',
-    component: markRaw(defineAsyncComponent(() => import('./NuvioProfileTransfer.vue'))),
-    props: {},
-    workspace: true,
-    showHeader: false,
-    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="tab-icon-svg"><path d="M7 7h11l-3-3m3 3-3 3M17 17H6l3 3m-3-3 3-3"/></svg>`
+async function copyLink() {
+  clearTimeout(resetCopy)
+  try {
+    // Never share arbitrary query strings (for instance an OAuth callback).
+    await navigator.clipboard.writeText(location.origin + withBase('/tools') + '#' + active.value!.id)
+    copied.value = 'copied'
+  } catch {
+    copied.value = 'failed'
   }
-]
+  resetCopy = setTimeout(() => { copied.value = 'idle' }, 2000)
+}
 
-const activeTool = computed(() => tabs.find(tab => tab.id === activeTab.value) ?? tabs[0])
-
-const updateTabFromHash = () => {
-  if (typeof window !== 'undefined') {
-    const hash = window.location.hash.replace('#', '')
-    if (tabs.some(tab => tab.id === hash)) {
-      activeTab.value = hash as ToolId
-    }
-  }
+function syncHash(event?: Event) {
+  const next = toolFromHash(location.hash)
+  if (next === active.value) return
+  active.value = next
+  copied.value = 'idle'
+  if (event) nextTick(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    title.value?.focus({ preventScroll: true })
+  })
 }
 
 onMounted(() => {
-  updateTabFromHash()
-  window.addEventListener('hashchange', updateTabFromHash)
+  syncHash()
+  window.addEventListener('hashchange', syncHash)
+  window.addEventListener('popstate', syncHash)
 })
-
-onUnmounted(() => {
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('hashchange', updateTabFromHash)
-  }
+onBeforeUnmount(() => {
+  clearTimeout(resetCopy)
+  window.removeEventListener('hashchange', syncHash)
+  window.removeEventListener('popstate', syncHash)
 })
-
-const selectTab = (id: ToolId) => {
-  activeTab.value = id
-  if (typeof window !== 'undefined') {
-    history.pushState(null, '', '#' + id)
-  }
-}
 </script>
 
 <template>
-  <div class="tools-container">
-    <div class="tools-tabs">
-      <button
-        v-for="tab in tabs"
-        :key="tab.id"
-        :class="['tools-tab-btn', { active: activeTab === tab.id }]"
-        type="button"
-        :aria-pressed="activeTab === tab.id"
-        @click="selectTab(tab.id)"
-      >
-        <span class="tab-icon-wrap" aria-hidden="true" v-html="tab.icon"></span>
-        <div class="tab-text-wrap">
-          <span class="tab-label">{{ tab.label }}</span>
-          <span class="tab-description">{{ tab.description }}</span>
-        </div>
+  <div class="workspace not-prose wiki-tool" :data-tool="active?.id">
+    <div v-if="active" class="workspace-toolbar">
+      <a class="all-tools" :href="withBase('/tools')"><ArrowLeft aria-hidden="true" /> All tools</a>
+      <button type="button" class="tool-btn tool-btn--sm tool-btn--quiet" aria-live="polite" @click="copyLink">
+        <Check v-if="copied === 'copied'" aria-hidden="true" /><Copy v-else aria-hidden="true" />
+        {{ copied === 'copied' ? 'Link copied' : copied === 'failed' ? 'Copy failed' : 'Copy link' }}
       </button>
     </div>
 
-    <div :class="['tools-content', { 'tools-content--workspace': activeTool.workspace }]">
-      <div class="tool-wrapper">
-        <div v-if="activeTool.showHeader !== false" class="tool-info-header">
-          <h2>{{ activeTool.title }}</h2>
-          <p v-html="activeTool.details"></p>
+    <header v-if="active?.id !== 'badge-editor'" class="workspace-title">
+      <h1 ref="title" tabindex="-1">{{ active?.name ?? 'Tools' }}</h1>
+      <p>{{ active?.summary ?? 'Set up Nuvio, customize your streams or move data between accounts.' }}</p>
+    </header>
+
+    <div v-if="!active" class="directory">
+      <section v-for="group in groups" :key="group.group" :aria-label="group.group">
+        <h2>{{ group.group }}</h2>
+        <div class="tool-list">
+          <a v-for="tool in group.tools" :key="tool.id" :href="withBase('/tools#' + tool.id)" class="tool-entry">
+            <span class="tool-icon"><component :is="editors[tool.id].icon" aria-hidden="true" /></span>
+            <span class="tool-copy"><strong>{{ tool.name }}</strong><span>{{ tool.summary }}</span></span>
+            <ArrowRight class="tool-arrow" aria-hidden="true" />
+          </a>
         </div>
-        <KeepAlive>
-          <component
-            :is="activeTool.component"
-            :key="activeTool.id"
-            v-bind="activeTool.props"
-          />
-        </KeepAlive>
-      </div>
+      </section>
+      <section class="health" aria-label="Diagnostics">
+        <h2>Diagnostics</h2>
+        <div class="tool-list">
+          <a class="tool-entry" :href="withBase('/tools/setup-doctor')">
+            <span class="tool-icon"><Stethoscope aria-hidden="true" /></span>
+            <span class="tool-copy"><strong>Setup Doctor</strong><span>Find a fix for setup, playback or connection problems.</span></span>
+            <ChevronRight class="tool-arrow" aria-hidden="true" />
+          </a>
+          <a class="tool-entry" :href="withBase('/status')">
+            <span class="tool-icon"><Activity aria-hidden="true" /></span>
+            <span class="tool-copy"><strong>Service status</strong><span>Check whether Nuvio and related services are online.</span></span>
+            <ChevronRight class="tool-arrow" aria-hidden="true" />
+          </a>
+        </div>
+      </section>
     </div>
+
+    <!-- Keep drafts when moving between editors, but never render a hidden
+         copy of each editor or start their network requests on the index. -->
+    <KeepAlive>
+      <component v-if="editor && active" :is="editor.component" :key="active.id" v-bind="editor.props" />
+    </KeepAlive>
   </div>
 </template>
 
 <style scoped>
-.tools-container {
-  --tool-surface: var(--vp-c-bg);
-  --tool-surface-alt: var(--vp-c-bg-alt);
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  margin: 24px 0;
-  container-type: inline-size;
-}
-
-.tools-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  background: var(--tool-surface);
-  padding: 10px;
-  border-radius: 14px;
-  border: 1px solid var(--vp-c-divider);
-}
-
-.tools-tab-btn {
+.workspace { container-type: inline-size; padding-bottom: 32px; }
+.workspace-toolbar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  min-width: 0;
-  min-height: 86px;
-  padding: 14px;
-  border-radius: 11px;
-  border: 1px solid var(--vp-c-divider);
-  background: var(--tool-surface-alt);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  margin-bottom: 16px;
+  color: var(--color-fd-muted-foreground);
 }
-
-.tools-tab-btn:hover {
-  background: var(--tool-surface-alt);
-  border-color: var(--vp-c-text-3);
-}
-
-.tools-tab-btn.active {
-  background: var(--tool-surface);
-  border-color: var(--vp-c-brand-1);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
-}
-
-.dark .tools-tab-btn.active {
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-}
-
-.tab-icon-wrap {
+.workspace[data-tool="badge-editor"] .workspace-toolbar { margin-bottom: 10px; }
+.workspace-toolbar .tool-btn { color: inherit; }
+.all-tools { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font-size: 13px; font-weight: 500; }
+.all-tools svg { width: 16px; height: 16px; }
+.all-tools:hover, .workspace-toolbar .tool-btn:hover { color: var(--color-fd-primary); }
+.workspace-title { display: grid; gap: 6px; margin-bottom: clamp(20px, 3cqi, 32px); }
+.workspace-title h1 { font-size: clamp(25px, 4cqi, 30px); letter-spacing: -.035em; font-weight: 650; outline: none; }
+.workspace-title p { max-width: 700px; font-size: 15px; color: var(--color-fd-muted-foreground); }
+.directory { display: grid; gap: 28px; }
+.directory section { min-width: 0; }
+.directory h2 { font-size: 16px; margin-bottom: 12px; }
+.tool-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+.tool-entry {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 42px;
-  width: 42px;
-  height: 42px;
-  background: var(--tool-surface);
-  border-radius: 10px;
-  color: var(--vp-c-text-2);
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
-
-.tools-tab-btn.active .tab-icon-wrap {
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-brand-1);
-}
-
-:deep(.tab-icon-svg) {
-  width: 20px;
-  height: 20px;
-}
-
-.tools-tab-btn:focus-visible {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 2px;
-}
-
-.tab-text-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  position: relative;
   min-width: 0;
-}
-
-.tab-label {
-  font-weight: 650;
-  font-size: 15px;
-  color: var(--vp-c-text-1);
-  line-height: 1.2;
-}
-
-.tab-description {
-  font-size: 12px;
-  color: var(--vp-c-text-2);
-  line-height: 1.35;
-}
-
-.tools-content {
-  background: var(--tool-surface);
-  border: 1px solid var(--vp-c-divider);
+  align-items: flex-start;
+  gap: 12px;
+  padding: clamp(14px, 1.8cqi, 20px);
+  border: 1px solid var(--color-fd-border);
   border-radius: 12px;
-  padding: 24px;
-  min-height: 400px;
+  background: var(--color-fd-card);
+  color: var(--color-fd-foreground);
+  transition: background-color 140ms, border-color 140ms;
 }
-
-.tools-content--workspace {
-  padding: 0;
-  border: 0;
-  background: transparent;
+.tool-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--color-fd-border);
+  background: var(--color-fd-background);
+  color: var(--color-fd-primary);
 }
-
-.tool-info-header {
-  margin-bottom: 24px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--vp-c-divider);
+.tool-icon svg { width: 19px; height: 19px; }
+.tool-copy { display: grid; gap: 5px; }
+.tool-copy strong { font-weight: 600; font-size: 15px; letter-spacing: -.015em; }
+.tool-copy > span { color: var(--color-fd-muted-foreground); font-size: 13px; }
+.tool-arrow { width: 16px; height: 16px; flex-shrink: 0; margin: 3px 0 0 auto; color: var(--color-fd-muted-foreground); }
+.tool-entry:is(:hover, :focus-visible) {
+  border-color: color-mix(in srgb, var(--color-fd-primary) 64%, var(--color-fd-border));
+  background: var(--color-fd-accent);
 }
-
-.tool-info-header h2 {
-  margin: 0 0 8px 0 !important;
-  border-top: none !important;
-  font-size: 20px !important;
-  font-weight: 600;
+.tool-entry:is(:hover, :focus-visible) :is(.tool-arrow, strong) { color: var(--color-fd-primary); }
+@container (min-width: 618px) {
+  .directory { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 12px; }
+  .directory section { display: grid; grid-template-rows: auto 1fr; }
+  .directory section:nth-child(-n+2) { grid-column: 1 / -1; }
+  .directory section:nth-child(4) { grid-column: 2 / -1; }
+  .tool-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .directory section:nth-child(3) .tool-list { grid-template-columns: minmax(0, 1fr); }
+  .directory section:nth-child(4) .tool-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-
-.tool-info-header p {
-  margin: 0 !important;
-  font-size: 14px;
-  color: var(--vp-c-text-2);
-  line-height: 1.5;
+@container (min-width: 618px) and (max-width: 910px) {
+  .tool-entry { display: grid; grid-template-columns: 1fr auto; align-content: start; gap: 10px 8px; }
+  .tool-icon { width: 34px; height: 34px; }
+  .tool-copy { grid-column: 1 / -1; grid-row: 2; }
+  .tool-arrow { grid-column: 2; grid-row: 1; align-self: center; margin-block: 0; }
 }
-
-@container (max-width: 950px) {
-  .tools-tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+@container (min-width: 572px) and (max-width: 617px) {
+  .tool-list .tool-entry:nth-child(3) { grid-column: 1 / -1; }
 }
-
-@container (max-width: 680px) {
-  .tools-tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    padding: 8px;
-  }
-
-  .tools-tab-btn {
-    gap: 9px;
-    min-height: 72px;
-    padding: 10px;
-  }
-
-  .tab-icon-wrap {
-    flex-basis: 36px;
-    width: 36px;
-    height: 36px;
-  }
-
-  :deep(.tab-icon-svg) {
-    width: 18px;
-    height: 18px;
-  }
-
-  .tab-label {
-    font-size: 13px;
-  }
-
-  .tab-description {
-    display: none;
-  }
-}
-
-@media (max-width: 680px) {
-  .tools-container {
-    gap: 16px;
-    margin: 20px calc(var(--nuvio-mobile-gutter) * -1) 0;
-  }
-
-  .tools-tabs {
-    border-inline: 0;
-    border-radius: 0;
-  }
-
-  .tools-content {
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-
-  .tool-info-header {
-    margin: 0 var(--nuvio-mobile-gutter) 14px;
-    padding-bottom: 14px;
-  }
+@container (max-width: 560px) {
+  .directory { gap: 22px; }
+  .directory h2 { margin-bottom: 8px; }
+  .tool-list { gap: 8px; }
+  .workspace-toolbar { margin-bottom: 8px; }
 }
 </style>

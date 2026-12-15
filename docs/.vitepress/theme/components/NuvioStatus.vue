@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { withBase } from 'vitepress'
+import {
+  AlertCircle, ArrowUpRight, CheckCircle2, ChevronDown, CircleHelp,
+  CircleX, Info, ListFilter, RefreshCw, Search, SearchX, TriangleAlert
+} from '@lucide/vue'
 
 type ServiceState = 'operational' | 'degraded' | 'outage' | 'unknown'
 
@@ -65,10 +69,10 @@ interface StatusPayload {
 type StatusProvider = 'ibbylabs' | 'stremio-status'
 
 const STATUS_PROVIDER_STORAGE_KEY = 'nuvio-status-provider'
-const statusProviders: { id: StatusProvider; label: string }[] = [
-  { id: 'ibbylabs', label: 'Ibby Labs' },
-  { id: 'stremio-status', label: 'Stremio Status' }
-]
+const statusProviders = [
+  { id: 'ibbylabs', label: 'Ibby Labs', url: 'https://uptime.ibbylabs.dev/' },
+  { id: 'stremio-status', label: 'Stremio Status', url: 'https://status.stremio-status.com/' }
+] as const
 
 const uptimeWindowOptions: { key: keyof UptimeWindows; shortLabel: string; label: string }[] = [
   { key: 'h1', shortLabel: '1h', label: 'Past hour' },
@@ -94,6 +98,7 @@ const issuesOnly = ref(false)
 const lastLoadedAt = ref(0)
 const selectedProvider = ref<StatusProvider>('ibbylabs')
 const expandedServices = ref<Set<string>>(new Set())
+const monitor = computed(() => statusProviders.find(provider => provider.id === selectedProvider.value)!)
 
 let refreshTimer: ReturnType<typeof setInterval> | undefined
 let requestController: AbortController | undefined
@@ -151,53 +156,92 @@ const visibleServiceCount = computed(() =>
   visibleGroups.value.reduce((total, group) => total + group.services.length, 0)
 )
 
+const states = {
+  operational: { label: 'Operational', icon: CheckCircle2 },
+  degraded: { label: 'Degraded', icon: TriangleAlert },
+  outage: { label: 'Outage', icon: CircleX },
+  unknown: { label: 'Unknown', icon: CircleHelp }
+} as const
+
+const summaryRows = computed(() => {
+  const summary = statusData.value?.summary
+  if (!summary) return []
+  return (Object.keys(states) as ServiceState[]).map((state) => ({
+    ...states[state],
+    state,
+    count: summary[state === 'outage' ? 'outages' : state]
+  }))
+})
+
+const hasFilters = computed(() =>
+  !!searchQuery.value.trim() || selectedGroup.value !== 'all' || issuesOnly.value
+)
+
 async function loadStatus(manual = false) {
   requestController?.abort()
-  requestController = new AbortController()
-  if (manual) isRefreshing.value = true
-  if (!statusData.value) isLoading.value = true
-  errorMessage.value = ''
+  const controller = new AbortController()
+  requestController = controller
+  isRefreshing.value = manual
+  isLoading.value = !statusData.value
+  if (isLoading.value) errorMessage.value = ''
+  const timeout = setTimeout(() => controller.abort(), 20_000)
 
   try {
     const provider = selectedProvider.value
     const response = await fetch(`${withBase('/api/status')}?provider=${encodeURIComponent(provider)}`, {
-      signal: requestController.signal,
+      signal: controller.signal,
       headers: { Accept: 'application/json' },
       cache: 'no-store'
     })
     if (!response.ok) throw new Error(`Status request failed with HTTP ${response.status}`)
     const payload = await response.json() as StatusPayload
-    if (provider !== selectedProvider.value) return
+    if (requestController !== controller) return
+    if (payload?.provider !== provider || !Array.isArray(payload.services) || !payload.summary) {
+      throw new Error('Invalid status response')
+    }
     statusData.value = payload
+    errorMessage.value = ''
     lastLoadedAt.value = Date.now()
-  } catch (error) {
-    if ((error as Error).name !== 'AbortError') {
-      errorMessage.value = 'Live status could not be loaded. Please try again in a moment.'
+    if (selectedGroup.value !== 'all' && !groupOptions.value.some(group => group.name === selectedGroup.value)) {
+      selectedGroup.value = 'all'
+    }
+  } catch {
+    if (requestController === controller) {
+      errorMessage.value = statusData.value
+        ? 'Could not refresh the checks. The last report is still shown.'
+        : 'No report is available. Try again or switch to the other monitor.'
     }
   } finally {
-    isLoading.value = false
-    isRefreshing.value = false
+    clearTimeout(timeout)
+    // Switching monitors can cancel the first request before its response arrives.
+    if (requestController === controller) {
+      requestController = undefined
+      isLoading.value = false
+      isRefreshing.value = false
+    }
   }
 }
 
 function selectProvider(provider: StatusProvider) {
   if (provider === selectedProvider.value) return
   selectedProvider.value = provider
-  localStorage.setItem(STATUS_PROVIDER_STORAGE_KEY, provider)
+  try {
+    localStorage.setItem(STATUS_PROVIDER_STORAGE_KEY, provider)
+  } catch {
+    // The preference is optional when browser storage is disabled.
+  }
   statusData.value = null
   selectedGroup.value = 'all'
-  expandedServices.value = new Set()
+  expandedServices.value.clear()
   loadStatus()
 }
 
-function handleVisibilityChange() {
-  if (document.visibilityState === 'visible' && Date.now() - lastLoadedAt.value > 90_000) {
-    loadStatus()
-  }
+function refreshIfVisible() {
+  if (!requestController && document.visibilityState === 'visible') loadStatus()
 }
 
-function selectGroup(group: string) {
-  selectedGroup.value = group
+function handleVisibilityChange() {
+  if (Date.now() - lastLoadedAt.value > 60_000) refreshIfVisible()
 }
 
 function clearFilters() {
@@ -207,41 +251,46 @@ function clearFilters() {
 }
 
 function formatLatency(latencyMs: number | null) {
-  if (latencyMs === null) return '—'
+  if (latencyMs == null) return '—'
   if (latencyMs >= 1_000) return `${(latencyMs / 1_000).toFixed(1)} s`
   return `${latencyMs} ms`
 }
 
 function formatPercent(value: number | null | undefined) {
-  if (value === null || value === undefined) return '—'
+  if (value == null) return '—'
   const precision = Number.isInteger(value) ? 0 : value >= 99 ? 2 : 1
   const formatted = value.toFixed(precision)
   return `${precision ? formatted.replace(/0+$/, '').replace(/\.$/, '') : formatted}%`
 }
 
-function formatCheckedAt(value: string | null) {
+const time: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit' }
+const dayAndTime: Intl.DateTimeFormatOptions = { ...time, month: 'short', day: 'numeric' }
+const checkTime = new Intl.DateTimeFormat(undefined, time)
+const checkDate = new Intl.DateTimeFormat(undefined, dayAndTime)
+const checkDateWithYear = new Intl.DateTimeFormat(undefined, { ...dayAndTime, year: 'numeric' })
+
+function formatCheckedAt(value: string | null, full = false) {
   if (!value) return 'Not checked yet'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return 'Not checked yet'
-
-  return new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit'
-  }).format(date)
+  if (!full) return checkTime.format(date)
+  return (date.getFullYear() === new Date().getFullYear() ? checkDate : checkDateWithYear).format(date)
 }
 
-function statusLabel(status: ServiceState) {
-  return {
-    operational: 'Operational',
-    degraded: 'Degraded',
-    outage: 'Outage',
-    unknown: 'Unknown'
-  }[status]
+// Both the source and service URLs are supplied by independent monitors.
+function publicUrl(value: string | null | undefined) {
+  if (!value) return undefined
+  try {
+    const url = new URL(value)
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return undefined
+    return url.href
+  } catch {
+    return undefined
+  }
 }
 
 function uptimeState(value: number | null): ServiceState {
-  if (value === null) return 'unknown'
+  if (value == null) return 'unknown'
   if (value >= 99.5) return 'operational'
   if (value >= 95) return 'degraded'
   return 'outage'
@@ -255,67 +304,48 @@ function activityBars(service: StatusService) {
       return {
         key,
         status: uptimeState(value),
-        height: value === null ? 7 : Math.round(7 + (value / 100) * 15),
+        height: value == null ? 7 : Math.round(7 + (value / 100) * 15),
         title: `${label}: ${formatPercent(value)} uptime`
       }
     })
   }
-
   return (service.history || []).slice(-12).map((check, index) => ({
     key: `${check.checkedAt || 'check'}-${index}`,
     status: check.status,
     height: 22,
-    title: `${statusLabel(check.status)} · ${formatLatency(check.latencyMs)} · ${formatCheckedAt(check.checkedAt)}`
+    title: `${states[check.status].label} · ${formatLatency(check.latencyMs)} · ${formatCheckedAt(check.checkedAt)}`
   }))
 }
 
-function activityLabel(service: StatusService) {
-  return service.uptimeWindows ? 'Uptime by time window' : 'Recent checks'
-}
-
-function toggleService(serviceId: string) {
-  const next = new Set(expandedServices.value)
-  if (next.has(serviceId)) next.delete(serviceId)
-  else next.add(serviceId)
-  expandedServices.value = next
+function toggleService(id: string) {
+  if (expandedServices.value.has(id)) expandedServices.value.delete(id)
+  else expandedServices.value.add(id)
 }
 
 function detailItems(service: StatusService) {
   const items: { label: string; value: string }[] = []
-  if (service.uptimePercent !== null && service.uptimePercent !== undefined) {
+  if (service.uptimePercent != null) {
     items.push({ label: 'Overall uptime', value: formatPercent(service.uptimePercent) })
   }
-  if (service.httpStatus !== null && service.httpStatus !== undefined) {
+  if (service.httpStatus != null) {
     items.push({ label: 'Last response', value: `HTTP ${service.httpStatus}` })
   }
-  if (service.checkDurationMs !== null && service.checkDurationMs !== undefined) {
+  if (service.checkDurationMs != null) {
     items.push({ label: 'Full check', value: formatLatency(service.checkDurationMs) })
   }
-  if (service.attemptCount !== null && service.attemptCount !== undefined) {
+  if (service.attemptCount != null) {
     items.push({ label: 'Attempts', value: String(service.attemptCount) })
   }
-  if (service.checkedAt) items.push({ label: 'Last checked', value: formatFullDate(service.checkedAt) })
+  items.push({ label: 'Last checked', value: formatCheckedAt(service.checkedAt, true) })
   if (service.status === 'outage' && service.downSince) {
-    items.push({ label: 'Down since', value: formatFullDate(service.downSince) })
+    items.push({ label: 'Down since', value: formatCheckedAt(service.downSince, true) })
   } else if (service.upSince) {
-    items.push({ label: 'Up since', value: formatFullDate(service.upSince) })
+    items.push({ label: 'Up since', value: formatCheckedAt(service.upSince, true) })
   }
   if (service.lastStateChangeAt) {
-    items.push({ label: 'State changed', value: formatFullDate(service.lastStateChangeAt) })
+    items.push({ label: 'State changed', value: formatCheckedAt(service.lastStateChangeAt, true) })
   }
   return items
-}
-
-function formatFullDate(value: string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return 'Unknown'
-  return new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  }).format(date)
 }
 
 function groupAvailableCount(group: ServiceGroup) {
@@ -325,1048 +355,639 @@ function groupAvailableCount(group: ServiceGroup) {
 }
 
 onMounted(() => {
-  const savedProvider = localStorage.getItem(STATUS_PROVIDER_STORAGE_KEY)
-  if (savedProvider === 'ibbylabs' || savedProvider === 'stremio-status') {
-    selectedProvider.value = savedProvider
+  try {
+    const savedProvider = localStorage.getItem(STATUS_PROVIDER_STORAGE_KEY)
+    if (savedProvider === 'ibbylabs' || savedProvider === 'stremio-status') {
+      selectedProvider.value = savedProvider
+    }
+  } catch {
+    // Continue with the default monitor in storage-restricted browsers.
   }
   loadStatus()
-  refreshTimer = setInterval(() => loadStatus(), 60_000)
+  refreshTimer = setInterval(refreshIfVisible, 60_000)
   document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 
 onUnmounted(() => {
   if (refreshTimer) clearInterval(refreshTimer)
   requestController?.abort()
+  requestController = undefined
   document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 </script>
 
 <template>
-  <main class="status-page">
-    <div class="status-shell">
-      <header class="status-header">
-        <div class="status-heading-row">
-          <div>
-            <h1>Status</h1>
-            <p>Nuvio and the services it relies on.</p>
-          </div>
-          <button
-            class="refresh-button"
-            type="button"
-            :disabled="isLoading || isRefreshing"
-            @click="loadStatus(true)"
-          >
-            <svg :class="{ spinning: isRefreshing }" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v6h-6" />
-            </svg>
-            {{ isRefreshing ? 'Refreshing' : 'Refresh' }}
-          </button>
-        </div>
+  <section class="wiki-tool not-prose status-page tool-stack" aria-labelledby="status-title">
+    <header class="status-heading split">
+      <div>
+        <h1 id="status-title">Service status</h1>
+        <p class="tool-muted">Availability and response times for Nuvio and community services.</p>
+      </div>
+      <button
+        type="button"
+        class="tool-btn refresh"
+        aria-label="Refresh status"
+        :aria-busy="isRefreshing"
+        :disabled="isLoading || isRefreshing"
+        @click="loadStatus(true)"
+      >
+        <RefreshCw :class="{ spinning: isRefreshing }" aria-hidden="true" />
+        <span>{{ isRefreshing ? 'Refreshing' : 'Refresh' }}</span>
+      </button>
+    </header>
 
-        <div class="provider-picker" role="group" aria-label="Status data provider">
-          <span>Source</span>
+    <div class="tool-panel tool-stack overview">
+      <div class="split">
+        <div class="monitor" role="group" aria-label="Status data provider">
           <button
             v-for="provider in statusProviders"
             :key="provider.id"
             type="button"
-            :class="{ active: selectedProvider === provider.id }"
             :aria-pressed="selectedProvider === provider.id"
             @click="selectProvider(provider.id)"
           >
             {{ provider.label }}
           </button>
         </div>
-
-        <div v-if="statusData" class="status-overview" aria-label="Current status summary">
-          <span><i class="is-operational" aria-hidden="true"></i>{{ statusData.summary.operational }} operating</span>
-          <span v-if="statusData.summary.degraded"><i class="is-degraded" aria-hidden="true"></i>{{ statusData.summary.degraded }} degraded</span>
-          <span v-if="statusData.summary.outages"><i class="is-outage" aria-hidden="true"></i>{{ statusData.summary.outages }} down</span>
-          <span class="status-overview__updated">Updated {{ formatCheckedAt(statusData.updatedAt) }}</span>
-        </div>
-
-        <div v-if="errorMessage" class="status-error" role="alert">
-          <div>
-            <strong>Status data is unavailable</strong>
-            <span>{{ errorMessage }}</span>
-          </div>
-          <button type="button" @click="loadStatus(true)">Try again</button>
-        </div>
-      </header>
-
-      <div v-if="isLoading" class="status-loading" aria-label="Loading service status">
-        <div class="loading-feature"></div>
-        <div class="loading-controls"></div>
-        <div v-for="index in 3" :key="index" class="loading-group"></div>
+        <p v-if="statusData" class="tool-hint">
+          Updated <time :datetime="statusData.updatedAt">{{ formatCheckedAt(statusData.updatedAt, true) }}</time>
+        </p>
       </div>
 
-      <template v-else-if="statusData">
-        <section class="community-section" aria-labelledby="community-heading">
-          <div class="community-heading">
-            <div>
-              <h2 id="community-heading">Services</h2>
-              <p>Nuvio, community instances and the APIs used by the app.</p>
-            </div>
-            <span>{{ communityServices.length }} monitored</span>
-          </div>
-
-          <div class="status-controls">
-            <label class="search-field">
-              <span class="sr-only">Search services</span>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-4-4" />
-              </svg>
-              <input v-model="searchQuery" type="search" placeholder="Search services or hosts" />
-            </label>
-            <button
-              class="issues-toggle"
-              :class="{ active: issuesOnly }"
-              type="button"
-              :aria-pressed="issuesOnly"
-              @click="issuesOnly = !issuesOnly"
-            >
-              <span aria-hidden="true"></span>
-              Issues only
-            </button>
-          </div>
-
-          <div class="group-filter" role="group" aria-label="Filter by service category">
-            <button
-              type="button"
-              :class="{ active: selectedGroup === 'all' }"
-              @click="selectGroup('all')"
-            >
-              All <span>{{ communityServices.length }}</span>
-            </button>
-            <button
-              v-for="group in groupOptions"
-              :key="group.name"
-              type="button"
-              :class="{ active: selectedGroup === group.name }"
-              @click="selectGroup(group.name)"
-            >
-              {{ group.name.replace(' Instances', '') }} <span>{{ group.count }}</span>
-            </button>
-          </div>
-
-          <div v-if="visibleGroups.length" class="service-groups">
-            <section v-for="group in visibleGroups" :key="group.name" class="service-group">
-              <header class="service-group__header">
-                <div>
-                  <h3>{{ group.name }}</h3>
-                  <span>{{ groupAvailableCount(group) }} of {{ group.services.length }} available</span>
-                </div>
-                <div class="group-health" aria-hidden="true">
-                  <span
-                    v-for="service in group.services"
-                    :key="service.id"
-                    :class="`is-${service.status}`"
-                  ></span>
-                </div>
-              </header>
-
-              <div class="service-list">
-                <article v-for="service in group.services" :key="service.id" class="service-row">
-                  <div
-                    class="service-row__summary"
-                    :class="{ 'has-uptime': showsUptimeMetrics }"
-                  >
-                    <div class="service-identity">
-                      <span class="service-dot" :class="`is-${service.status}`" aria-hidden="true"></span>
-                      <div>
-                        <a
-                          v-if="service.url"
-                          :href="service.url"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          {{ service.name }}
-                          <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M14 5h5v5M19 5l-9 9M19 14v5H5V5h5" />
-                          </svg>
-                        </a>
-                        <strong v-else>{{ service.name }}</strong>
-                        <span>{{ service.hostname || 'Host unavailable' }}</span>
-                      </div>
-                    </div>
-
-                    <div class="service-activity" :aria-label="activityLabel(service)">
-                      <span
-                        v-for="bar in activityBars(service)"
-                        :key="bar.key"
-                        class="activity-bar"
-                        :class="`is-${bar.status}`"
-                        :style="{ height: `${bar.height}px` }"
-                        :title="bar.title"
-                      ></span>
-                    </div>
-
-                    <div v-if="showsUptimeMetrics" class="service-uptime">
-                      <span>24h uptime</span>
-                      <strong>{{ formatPercent(service.uptimeWindows?.h24) }}</strong>
-                    </div>
-
-                    <div class="service-latency">
-                      <span>Latency</span>
-                      <strong>{{ formatLatency(service.latencyMs) }}</strong>
-                    </div>
-
-                    <span class="service-state" :class="`is-${service.status}`">
-                      <span aria-hidden="true"></span>
-                      {{ statusLabel(service.status) }}
-                    </span>
-
-                    <button
-                      class="service-expand"
-                      type="button"
-                      :aria-expanded="expandedServices.has(service.id)"
-                      :aria-label="`${expandedServices.has(service.id) ? 'Hide' : 'Show'} details for ${service.name}`"
-                      @click="toggleService(service.id)"
-                    >
-                      <svg :class="{ expanded: expandedServices.has(service.id) }" viewBox="0 0 20 20" aria-hidden="true">
-                        <path d="m6 8 4 4 4-4" />
-                      </svg>
-                    </button>
-                  </div>
-
-                  <div v-if="expandedServices.has(service.id)" class="service-details">
-                    <div v-if="service.uptimeWindows" class="uptime-windows" aria-label="Uptime by time window">
-                      <div v-for="window in uptimeWindowOptions" :key="window.key">
-                        <span>{{ window.shortLabel }}</span>
-                        <strong>{{ formatPercent(service.uptimeWindows[window.key]) }}</strong>
-                      </div>
-                    </div>
-                    <dl class="service-facts">
-                      <div v-for="item in detailItems(service)" :key="item.label">
-                        <dt>{{ item.label }}</dt>
-                        <dd>{{ item.value }}</dd>
-                      </div>
-                    </dl>
-                    <p v-if="service.statusDetail" class="service-detail-note">{{ service.statusDetail }}</p>
-                  </div>
-                </article>
-              </div>
-            </section>
-          </div>
-
-          <div v-else class="empty-state">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-4-4" />
-            </svg>
-            <strong>No services match these filters</strong>
-            <span>Try another search or show all service states.</span>
-            <button type="button" @click="clearFilters">Clear filters</button>
-          </div>
-
-          <footer class="status-note">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 11v5M12 8h.01" />
-            </svg>
+      <div v-if="isLoading" class="tool-group tool-muted" role="status">
+        <RefreshCw class="spinning" :size="16" aria-hidden="true" />
+        Loading service checks…
+      </div>
+      <template v-if="statusData">
+        <div class="summary" role="status">
+          <div class="split">
             <p>
-              Community checks come from an independent monitor and can differ from your own connection.
-              A failed check does not necessarily mean a service is unavailable everywhere.
-              <a :href="statusData.source.url" target="_blank" rel="noopener noreferrer">View source monitor</a>.
+              <strong>{{ statusData.summary.operational }}</strong>
+              of {{ statusData.summary.total }} services operational
             </p>
-          </footer>
-        </section>
+            <span class="tool-hint update-note">Refreshes every minute</span>
+          </div>
+          <div class="distribution" aria-hidden="true">
+            <span
+              v-for="entry in summaryRows.filter(row => row.count)"
+              :key="entry.state"
+              :class="entry.state"
+              :style="{ flexGrow: entry.count }"
+            ></span>
+          </div>
+          <ul class="summary-key">
+            <li v-for="entry in summaryRows" :key="entry.state">
+              <component :is="entry.icon" :size="16" :class="entry.state" aria-hidden="true" />
+              {{ entry.label }} <b>{{ entry.count }}</b>
+            </li>
+          </ul>
+        </div>
+        <div v-if="statusData.partial || statusData.notices?.length" class="notice degraded" role="status">
+          <TriangleAlert :size="18" aria-hidden="true" />
+          <p>{{ statusData.notices?.join(' ') || 'Some service checks are unavailable.' }}</p>
+        </div>
       </template>
+      <div v-if="errorMessage" class="notice outage" role="alert">
+        <AlertCircle :size="18" aria-hidden="true" />
+        <p>{{ errorMessage }}</p>
+        <button type="button" class="tool-btn tool-btn--sm" :disabled="isRefreshing" @click="loadStatus(true)">
+          Try again
+        </button>
+      </div>
     </div>
-  </main>
+
+    <template v-if="statusData">
+      <div class="filters" role="search" aria-label="Filter services">
+        <div class="search">
+          <Search :size="17" aria-hidden="true" />
+          <input
+            v-model="searchQuery"
+            class="tool-input"
+            type="search"
+            aria-label="Search services"
+            placeholder="Search services or hosts"
+          />
+        </div>
+        <select v-model="selectedGroup" class="tool-input" aria-label="Service category">
+          <option value="all">All categories ({{ communityServices.length }})</option>
+          <option v-for="group in groupOptions" :key="group.name" :value="group.name">
+            {{ group.name }} ({{ group.count }})
+          </option>
+        </select>
+        <button class="tool-btn toggle" type="button" :aria-pressed="issuesOnly" @click="issuesOnly = !issuesOnly">
+          <ListFilter aria-hidden="true" />
+          Issues only
+        </button>
+      </div>
+      <div v-if="hasFilters && visibleServiceCount" class="split">
+        <span class="tool-hint" role="status">
+          Showing {{ visibleServiceCount }} of {{ communityServices.length }} services
+        </span>
+        <button type="button" class="tool-btn tool-btn--quiet tool-btn--sm" @click="clearFilters">
+          Clear filters
+        </button>
+      </div>
+
+      <section v-for="group in visibleGroups" :key="group.name" class="service-section">
+        <div class="group-heading split">
+          <h2>{{ group.name }}</h2>
+          <span class="tool-hint">{{ groupAvailableCount(group) }} of {{ group.services.length }} available</span>
+        </div>
+        <div class="tool-panel service-list" :class="{ 'has-uptime': showsUptimeMetrics }">
+          <div class="service-grid column-headings tool-hint" aria-hidden="true">
+            <span>Service</span>
+            <span class="checks">{{ showsUptimeMetrics ? 'Uptime ranges' : 'Recent checks' }}</span>
+            <span v-if="showsUptimeMetrics">24h uptime</span>
+            <span>Latency</span>
+            <span>Status</span>
+          </div>
+          <article v-for="service in group.services" :key="service.id" class="service">
+            <div class="service-grid entry">
+              <div class="identity">
+                <h3>
+                  <a
+                    v-if="publicUrl(service.url)"
+                    :href="publicUrl(service.url)"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="service-link"
+                  >
+                    {{ service.name }} <ArrowUpRight :size="14" aria-hidden="true" />
+                  </a>
+                  <template v-else>{{ service.name }}</template>
+                </h3>
+                <span v-if="service.hostname" class="tool-hint">{{ service.hostname }}</span>
+              </div>
+
+              <span class="checks bars" aria-hidden="true">
+                <i
+                  v-for="bar in activityBars(service)"
+                  :key="bar.key"
+                  :class="bar.status"
+                  :style="{ height: `${bar.height}px` }"
+                  :title="bar.title"
+                ></i>
+              </span>
+
+              <span v-if="showsUptimeMetrics" class="measure uptime">
+                <span class="tool-hint">24h uptime</span>
+                {{ formatPercent(service.uptimeWindows?.h24) }}
+              </span>
+              <span class="measure latency">
+                <span class="tool-hint">Latency</span>
+                {{ formatLatency(service.latencyMs) }}
+              </span>
+              <span class="health" :class="service.status">
+                <component :is="states[service.status].icon" :size="16" aria-hidden="true" />
+                {{ states[service.status].label }}
+              </span>
+              <button
+                class="expand"
+                type="button"
+                :aria-expanded="expandedServices.has(service.id)"
+                :aria-label="`${expandedServices.has(service.id) ? 'Hide' : 'Show'} details for ${service.name}`"
+                @click="toggleService(service.id)"
+              >
+                <ChevronDown :size="17" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div v-if="expandedServices.has(service.id)" class="service-details tool-stack">
+              <div v-if="service.statusDetail" class="notice" :class="service.status">
+                <Info :size="17" aria-hidden="true" />
+                <p>{{ service.statusDetail }}</p>
+              </div>
+              <dl v-if="service.uptimeWindows" class="facts windows">
+                <div v-for="window in uptimeWindowOptions" :key="window.key">
+                  <dt class="tool-hint">{{ window.shortLabel }} uptime</dt>
+                  <dd>{{ formatPercent(service.uptimeWindows[window.key]) }}</dd>
+                </div>
+              </dl>
+              <dl class="facts">
+                <div v-for="item in detailItems(service)" :key="item.label">
+                  <dt class="tool-hint">{{ item.label }}</dt>
+                  <dd>{{ item.value }}</dd>
+                </div>
+              </dl>
+              <div v-if="service.history?.length" class="history">
+                <h4>Recent checks</h4>
+                <ul>
+                  <li v-for="(check, index) in service.history.slice(-12).reverse()" :key="index">
+                    <time :datetime="check.checkedAt || undefined">{{ formatCheckedAt(check.checkedAt) }}</time>
+                    <span :class="check.status">{{ states[check.status].label }}</span>
+                    <span>{{ formatLatency(check.latencyMs) }}</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <div v-if="!visibleGroups.length" class="tool-panel empty" role="status">
+        <SearchX :size="22" aria-hidden="true" />
+        <p>{{ hasFilters ? 'No services match these filters.' : 'No service checks are available.' }}</p>
+        <button v-if="hasFilters" type="button" class="tool-btn" @click="clearFilters">Clear filters</button>
+      </div>
+    </template>
+    <footer v-if="statusData || errorMessage" class="source tool-hint">
+      <Info :size="16" aria-hidden="true" />
+      <p>
+        <template v-if="statusData">
+          Community checks come from an independent monitor. A failed check doesn’t mean the service is down everywhere.
+        </template>
+        <a :href="publicUrl(statusData?.source?.url) || monitor.url" target="_blank" rel="noopener noreferrer">
+          View {{ monitor.label }} directly
+        </a>
+      </p>
+    </footer>
+  </section>
 </template>
 
 <style scoped>
 .status-page {
-  --status-green: #16a36a;
-  --status-green-soft: color-mix(in srgb, var(--status-green) 11%, transparent);
-  --status-amber: #d28a13;
-  --status-amber-soft: color-mix(in srgb, var(--status-amber) 12%, transparent);
-  --status-red: #dc4d5f;
-  --status-red-soft: color-mix(in srgb, var(--status-red) 10%, transparent);
-  --status-muted: var(--vp-c-text-3);
-  min-height: calc(100vh - var(--vp-nav-height));
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-1);
+  --edge: clamp(14px, 2.25cqi, 22px);
+  container: status / inline-size;
+  font-variant-numeric: tabular-nums;
 }
 
-.status-shell {
-  width: min(1120px, calc(100% - 40px));
-  margin: 0 auto;
-  padding: clamp(42px, 6vw, 68px) 0 80px;
-}
-
-.status-header {
-  margin-bottom: 38px;
-}
-
-.status-heading-row {
+.split {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 32px;
-}
-
-.status-heading-row h1 {
-  margin: 0;
-  font-size: clamp(36px, 5vw, 48px);
-  font-weight: 700;
-  letter-spacing: -0.04em;
-  line-height: 1.05;
-}
-
-.status-heading-row p {
-  max-width: 610px;
-  margin: 10px 0 0;
-  color: var(--vp-c-text-2);
-  font-size: 15px;
-  line-height: 1.55;
-}
-
-.refresh-button,
-.status-error button,
-.empty-state button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 15px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 9px;
-  background: var(--vp-c-bg-elv);
-  color: var(--vp-c-text-1);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 650;
-  cursor: pointer;
-  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
-}
-
-.refresh-button:hover,
-.status-error button:hover,
-.empty-state button:hover {
-  border-color: color-mix(in srgb, var(--vp-c-brand-1) 50%, var(--vp-c-divider));
-  background: var(--vp-c-bg-soft);
-}
-
-.refresh-button:active,
-.status-error button:active,
-.empty-state button:active { transform: translateY(1px); }
-.refresh-button:disabled { cursor: wait; opacity: 0.65; }
-
-.refresh-button svg,
-.status-error svg,
-.empty-state svg,
-.search-field svg,
-.status-note svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.refresh-button svg.spinning { animation: spin 800ms linear infinite; }
-
-.provider-picker {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 20px;
-}
-
-.provider-picker > span {
-  margin-right: 3px;
-  color: var(--vp-c-text-3);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.provider-picker button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 11px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  background: var(--vp-c-bg-elv);
-  color: var(--vp-c-text-2);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.provider-picker button:hover { background: var(--vp-c-bg-soft); }
-.provider-picker button.active {
-  border-color: color-mix(in srgb, var(--vp-c-brand-1) 35%, var(--vp-c-divider));
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-brand-1);
-}
-
-.status-overview {
-  display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 8px 18px;
-  margin-top: 17px;
-  color: var(--vp-c-text-2);
-  font-size: 11px;
-}
-
-.status-overview > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.status-overview i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--status-muted);
-}
-
-.status-overview i.is-operational { background: var(--status-green); }
-.status-overview i.is-degraded { background: var(--status-amber); }
-.status-overview i.is-outage { background: var(--status-red); }
-.status-overview__updated { color: var(--vp-c-text-3); }
-
-.provider-picker small {
-  padding: 2px 5px;
-  border-radius: 999px;
-  background: color-mix(in srgb, currentColor 10%, transparent);
-  font-size: 8px;
-  font-weight: 750;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.status-error {
-  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  margin-top: 38px;
-  padding: 20px 22px;
-  border: 1px solid color-mix(in srgb, var(--status-red) 28%, var(--vp-c-divider));
-  border-radius: 14px;
-  background: var(--status-red-soft);
+  gap: 8px 16px;
 }
 
-.status-error > div {
-  display: flex;
-  flex-direction: column;
+.status-heading { margin-bottom: 6px; }
+.status-heading p { margin-top: 5px; }
+.refresh { min-width: 116px; }
+
+.monitor {
+  display: inline-flex;
   gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 10px;
+  background: var(--color-fd-muted);
 }
 
-.status-error strong { font-size: 14px; }
-.status-error span { color: var(--vp-c-text-2); font-size: 13px; }
-
-.service-identity a {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--vp-c-text-3);
-  text-decoration: none;
-  transition: color 150ms ease;
-}
-
-.service-identity a:hover { color: var(--vp-c-brand-1); }
-
-.service-identity a svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.service-activity {
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: 2px;
-  min-width: 70px;
-  height: 22px;
-}
-
-.activity-bar {
-  display: block;
-  flex: 0 0 4px;
-  width: 4px;
-  border-radius: 999px;
-  background: var(--status-muted);
-}
-
-.activity-bar.is-operational { background: var(--status-green); }
-.activity-bar.is-degraded { background: var(--status-amber); }
-.activity-bar.is-outage { background: var(--status-red); }
-.activity-bar.is-unknown { background: var(--vp-c-divider); }
-
-.service-uptime,
-.service-latency {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.service-uptime span,
-.service-latency span {
-  color: var(--vp-c-text-3);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.service-uptime strong,
-.service-latency strong {
+.monitor button {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-fd-muted-foreground);
   font-size: 13px;
-  font-weight: 650;
-  white-space: nowrap;
+  font-weight: 500;
 }
 
-.service-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--status-muted);
-  font-size: 11px;
-  font-weight: 650;
+.monitor button:hover { color: var(--color-fd-foreground); }
+.monitor button[aria-pressed="true"] {
+  border-color: var(--color-fd-border);
+  background: var(--color-fd-card);
+  color: var(--color-fd-primary);
 }
 
-.service-state > span {
-  width: 7px;
+.operational { color: var(--tool-success); }
+.degraded { color: var(--tool-warning); }
+.outage { color: var(--tool-danger); }
+.unknown { color: var(--color-fd-muted-foreground); }
+
+.summary {
+  display: grid;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-fd-border);
+}
+.summary p { font-size: 16px; }
+.summary strong { font-weight: 650; }
+.distribution {
+  display: flex;
+  gap: 3px;
   height: 7px;
-  border-radius: 50%;
-  background: currentColor;
+  border-radius: 4px;
+  overflow: hidden;
 }
-
-.service-state.is-operational { color: var(--status-green); }
-.service-state.is-degraded { color: var(--status-amber); }
-.service-state.is-outage { color: var(--status-red); }
-
-.service-expand {
-  display: inline-grid;
-  width: 28px;
-  height: 28px;
+.distribution span { min-width: 3px; background: currentColor; }
+.summary-key,
+.history ul {
+  margin: 0;
   padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--vp-c-text-3);
-  cursor: pointer;
+  list-style: none;
 }
-
-.service-expand:hover { background: var(--vp-c-bg-soft); color: var(--vp-c-text-1); }
-.service-expand svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 160ms ease;
-}
-.service-expand svg.expanded { transform: rotate(180deg); }
-
-.community-heading {
+.summary-key {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 21px;
-}
-
-.community-heading h2 {
-  margin: 0;
-  font-size: 27px;
-  font-weight: 700;
-  letter-spacing: -0.035em;
-}
-
-.community-heading p {
-  margin: 7px 0 0;
-  color: var(--vp-c-text-2);
-  font-size: 14px;
-}
-
-.community-heading > span {
-  flex: 0 0 auto;
-  color: var(--vp-c-text-3);
-  font-size: 12px;
-}
-
-.status-controls {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.search-field {
-  position: relative;
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-}
-
-.search-field svg {
-  position: absolute;
-  left: 13px;
-  color: var(--vp-c-text-3);
-  pointer-events: none;
-}
-
-.search-field input {
-  width: 100%;
-  height: 43px;
-  padding: 0 15px 0 40px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 10px;
-  outline: none;
-  background: var(--vp-c-bg-elv);
-  color: var(--vp-c-text-1);
-  font: inherit;
+  flex-wrap: wrap;
+  gap: 10px 24px;
   font-size: 13px;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
-
-.search-field input:focus {
-  border-color: color-mix(in srgb, var(--vp-c-brand-1) 60%, var(--vp-c-divider));
-  box-shadow: 0 0 0 3px var(--vp-c-brand-soft);
-}
-
-.search-field input::placeholder { color: var(--vp-c-text-3); }
-
-.issues-toggle {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 8px;
-  height: 43px;
-  padding: 0 14px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 10px;
-  background: var(--vp-c-bg-elv);
-  color: var(--vp-c-text-2);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.issues-toggle > span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--vp-c-text-3);
-}
-
-.issues-toggle.active {
-  border-color: color-mix(in srgb, var(--status-red) 35%, var(--vp-c-divider));
-  background: var(--status-red-soft);
-  color: var(--status-red);
-}
-
-.issues-toggle.active > span { background: var(--status-red); }
-
-.group-filter {
-  display: flex;
-  gap: 7px;
-  margin: 0 -2px 20px;
-  padding: 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.group-filter::-webkit-scrollbar { display: none; }
-
-.group-filter button {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 11px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--vp-c-text-2);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 620;
-  cursor: pointer;
-}
-
-.group-filter button span {
-  color: var(--vp-c-text-3);
-  font-size: 10px;
-}
-
-.group-filter button:hover { background: var(--vp-c-bg-soft); }
-.group-filter button.active {
-  border-color: color-mix(in srgb, var(--vp-c-brand-1) 35%, var(--vp-c-divider));
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-brand-1);
-}
-
-.group-filter button.active span { color: currentColor; opacity: 0.72; }
-
-.service-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.service-group {
-  overflow: hidden;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 13px;
-  background: var(--vp-c-bg-elv);
-}
-
-.service-group__header {
+.summary-key li,
+.health {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 16px 18px;
-  border-bottom: 1px solid var(--vp-c-divider);
-  background: color-mix(in srgb, var(--vp-c-bg-soft) 62%, var(--vp-c-bg-elv));
+  gap: 6px;
 }
-
-.service-group__header > div:first-child {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.service-group__header h3 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.service-group__header > div:first-child > span {
-  color: var(--vp-c-text-3);
-  font-size: 10px;
-}
-
-.group-health {
-  display: flex;
-  gap: 3px;
-}
-
-.group-health span {
-  width: 16px;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--status-muted);
-}
-
-.group-health .is-operational { background: var(--status-green); }
-.group-health .is-degraded { background: var(--status-amber); }
-.group-health .is-outage { background: var(--status-red); }
-
-.service-row {
-  border-bottom: 1px solid var(--vp-c-divider);
-}
-
-.service-row__summary {
-  display: grid;
-  grid-template-columns: minmax(190px, 1fr) 70px 64px 84px 28px;
-  align-items: center;
-  gap: 20px;
-  min-height: 68px;
-  padding: 11px 18px;
-}
-
-.service-row__summary:where(.has-uptime) {
-  grid-template-columns: minmax(190px, 1fr) 70px 74px 64px 84px 28px;
-}
-
-.service-row:last-child { border-bottom: 0; }
-.service-row:hover { background: color-mix(in srgb, var(--vp-c-bg-soft) 45%, transparent); }
-
-.service-identity {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-width: 0;
-}
-
-.service-dot {
-  flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--status-muted);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--status-muted) 10%, transparent);
-}
-
-.service-dot.is-operational {
-  background: var(--status-green);
-  box-shadow: 0 0 0 4px var(--status-green-soft);
-}
-
-.service-dot.is-degraded {
-  background: var(--status-amber);
-  box-shadow: 0 0 0 4px var(--status-amber-soft);
-}
-
-.service-dot.is-outage {
-  background: var(--status-red);
-  box-shadow: 0 0 0 4px var(--status-red-soft);
-}
-
-.service-identity > div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.service-identity a,
-.service-identity strong {
-  overflow: hidden;
-  color: var(--vp-c-text-1);
-  font-size: 12px;
-  font-weight: 660;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.service-identity > div > span {
-  overflow: hidden;
-  color: var(--vp-c-text-3);
-  font-family: var(--vp-font-family-mono);
-  font-size: 9px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.service-uptime,
-.service-latency { align-items: flex-end; }
-.service-state { justify-self: start; }
-.service-expand { justify-self: end; }
-
-.service-details {
-  margin: 0 18px;
-  padding: 15px 0 17px 19px;
-  border-top: 1px solid var(--vp-c-divider);
-}
-
-.uptime-windows {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(54px, 1fr));
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.uptime-windows > div,
-.service-facts > div {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.uptime-windows span,
-.service-facts dt {
-  color: var(--vp-c-text-3);
-  font-size: 9px;
-  font-weight: 650;
-  letter-spacing: 0.045em;
-  text-transform: uppercase;
-}
-
-.uptime-windows strong {
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.service-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
-  gap: 14px 18px;
-  margin: 0;
-}
-
-.service-facts dd {
-  margin: 0;
-  color: var(--vp-c-text-2);
-  font-size: 11px;
-}
-
-.service-detail-note {
-  margin: 15px 0 0;
-  padding-left: 10px;
-  border-left: 2px solid var(--status-amber);
-  color: var(--vp-c-text-2);
-  font-size: 11px;
-  line-height: 1.55;
-}
-
-.empty-state {
-  display: flex;
-  min-height: 260px;
-  padding: 40px 20px;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  border: 1px dashed var(--vp-c-divider);
-  border-radius: 13px;
-  background: var(--vp-c-bg-elv);
-  text-align: center;
-}
-
-.empty-state svg {
-  width: 28px;
-  height: 28px;
-  margin-bottom: 13px;
-  color: var(--vp-c-text-3);
-}
-
-.empty-state strong { font-size: 14px; }
-.empty-state > span { margin: 4px 0 18px; color: var(--vp-c-text-3); font-size: 12px; }
-
-.status-note {
+.summary-key li { color: var(--color-fd-muted-foreground); }
+.summary-key b { color: var(--color-fd-foreground); font-weight: 600; }
+.notice,
+.source {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  margin-top: 22px;
-  padding: 0 3px;
-  color: var(--vp-c-text-3);
+}
+.notice {
+  padding: 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 5%, var(--color-fd-card));
+}
+.notice > svg,
+.source > svg,
+.summary-key svg,
+.health svg {
+  flex: none;
+}
+.notice > svg,
+.source > svg { margin-top: 2px; }
+.notice button { flex-shrink: 0; margin-left: auto; }
+.source { margin-block: 4px 16px; }
+
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(176px, 32%, 265px) max-content;
+  gap: 10px;
+}
+.search { position: relative; }
+.search input { padding-inline-start: 38px; }
+.search svg {
+  position: absolute;
+  inset-inline-start: 13px;
+  top: 50%;
+  color: var(--color-fd-muted-foreground);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.toggle[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--color-fd-primary) 45%, transparent);
+  background: var(--color-fd-accent);
+  color: var(--color-fd-primary);
 }
 
-.status-note svg { flex: 0 0 auto; margin-top: 2px; }
-.status-note p { margin: 0; font-size: 11px; line-height: 1.65; }
-.status-note a { color: var(--vp-c-text-2); text-underline-offset: 3px; }
-.status-note a:hover { color: var(--vp-c-brand-1); }
-
-.status-loading {
+.service-section { margin-top: 5px; }
+.group-heading { margin-bottom: 10px; }
+.group-heading h2 { font-size: 17px; }
+.service-list { padding: 0; }
+.service-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 118px 90px 112px 34px;
+  align-items: center;
+  gap: 12px;
+  padding-inline: var(--edge);
+}
+.has-uptime .service-grid {
+  grid-template-columns: minmax(0, 1fr) 118px 92px 90px 112px 34px;
+}
+.column-headings {
+  padding-block: 9px;
+  border-bottom: 1px solid var(--color-fd-border);
+  border-radius: 11px 11px 0 0;
+  background: color-mix(in srgb, var(--color-fd-muted) 65%, var(--color-fd-card));
+}
+.service + .service { border-top: 1px solid var(--color-fd-border); }
+.entry {
+  position: relative;
+  min-height: 68px;
+  padding-block: 12px;
+}
+.entry:has(.expand:hover) {
+  background: color-mix(in srgb, var(--color-fd-secondary) 50%, transparent);
+}
+.identity { min-width: 0; }
+.identity h3 {
+  font-size: 14px;
+  letter-spacing: normal;
+}
+.service-link {
+  position: relative;
+  z-index: 1;
+  color: inherit;
+  text-decoration: none;
+}
+.service-link svg {
+  display: inline;
+  vertical-align: -2px;
+  color: var(--color-fd-muted-foreground);
+}
+.service-link:hover,
+.service-link:hover svg { color: var(--color-fd-primary); }
+.bars {
   display: flex;
-  flex-direction: column;
-  gap: 14px;
+  align-items: flex-end;
+  gap: 3px;
+  min-height: 22px;
 }
-
-.loading-feature,
-.loading-controls,
-.loading-group {
-  border-radius: 13px;
-  background: linear-gradient(90deg, var(--vp-c-bg-soft) 25%, var(--vp-c-bg-elv) 50%, var(--vp-c-bg-soft) 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.4s ease-in-out infinite;
+.bars i {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  max-width: 12px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: .8;
 }
-
-.loading-feature { height: 96px; }
-.loading-controls { width: 72%; height: 43px; margin: 28px 0 6px; }
-.loading-group { height: 190px; }
-
-.sr-only {
+.measure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  font-weight: 500;
+}
+.measure .tool-hint {
   position: absolute;
   width: 1px;
   height: 1px;
-  padding: 0;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
+  clip-path: inset(50%);
+}
+.health { font-size: 13px; font-weight: 500; }
+.expand {
+  display: grid;
+  place-items: center;
+  height: 34px;
   border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-fd-muted-foreground);
+}
+.expand::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+.expand:hover,
+.expand[aria-expanded="true"] {
+  background: var(--color-fd-accent);
+  color: var(--color-fd-primary);
+}
+.expand[aria-expanded="true"] svg { transform: rotate(180deg); }
+.service-details {
+  margin-inline: var(--edge);
+  padding-block: 16px;
+  border-top: 1px dashed var(--color-fd-border);
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.windows { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.facts dd { margin: 2px 0 0; font-weight: 500; }
+.history ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 0 32px;
+  margin-top: 8px;
+}
+.history li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding-block: 8px;
+  border-top: 1px solid var(--color-fd-border);
+  font-size: 13px;
+}
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.empty svg { color: var(--color-fd-muted-foreground); }
+
+@container status (max-width: 775px) {
+  .service-grid {
+    grid-template-columns: minmax(0, 1fr) 98px 78px 104px 34px;
+    gap: 10px;
+  }
+  .has-uptime .service-grid {
+    grid-template-columns: minmax(0, 1fr) 98px 78px 78px 104px 34px;
+  }
 }
 
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes shimmer { to { background-position: -200% 0; } }
-
-@media (max-width: 860px) {
-  .service-row__summary {
-    grid-template-columns: minmax(160px, 1fr) 70px 64px 84px 28px;
-    gap: 14px;
+@container status (max-width: 670px) {
+  .has-uptime .checks { display: none; }
+  .has-uptime .service-grid {
+    grid-template-columns: minmax(0, 1fr) 78px 78px 104px 34px;
   }
-
-  .service-uptime { display: none; }
 }
 
-@media (max-width: 680px) {
-  .status-shell {
-    width: min(100% - 28px, 1120px);
-    padding-top: 38px;
+@container status (max-width: 595px) {
+  .status-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 8px;
   }
-
-  .status-heading-row {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 22px;
+  .status-heading > div { display: contents; }
+  .status-heading p { grid-column: 1 / -1; }
+  .refresh { grid-area: 1 / 2; min-width: 0; }
+  .summary-key { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 16px; }
+  .checks { display: none; }
+  .summary p { font-size: 15px; }
+  .filters { grid-template-columns: minmax(0, 1fr) max-content; }
+  .search { grid-column: 1 / -1; }
+  .notice { flex-wrap: wrap; }
+  .notice p { flex: 1 1 165px; }
+  .column-headings { display: none; }
+  .service-grid.entry {
+    grid-template-columns: minmax(0, 1fr) auto 34px;
+    grid-template-areas:
+      "name name expand"
+      "latency health health";
+    gap: 10px;
   }
-
-  .status-heading-row h1 { font-size: 38px; }
-  .refresh-button { width: 100%; }
-  .provider-picker { flex-wrap: wrap; }
-  .provider-picker > span { width: 100%; }
-
-  .community-heading {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 9px;
+  .has-uptime .service-grid.entry {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto 34px;
+    grid-template-areas:
+      "name name name expand"
+      "uptime latency health health";
   }
-
-  .status-controls { flex-direction: column; }
-  .issues-toggle { justify-content: center; }
-
-  .service-group__header { padding: 14px; }
-  .service-group__header > div:first-child {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 2px;
+  .identity { grid-area: name; }
+  .latency { grid-area: latency; }
+  .uptime { grid-area: uptime; }
+  .health { grid-area: health; justify-self: end; }
+  .expand { grid-area: expand; }
+  .measure { font-size: 13px; }
+  .measure .tool-hint {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    font-weight: 400;
   }
-
-  .group-health { display: none; }
-
-  .service-row__summary {
-    grid-template-columns: minmax(0, 1fr) 84px 28px;
-    gap: 12px;
-    min-height: 72px;
-    padding: 12px 14px;
-  }
-
-  .service-activity,
-  .service-uptime,
-  .service-latency { display: none; }
-  .service-state { font-size: 10px; }
-  .service-identity > div > span { max-width: 190px; }
-
-  .service-details {
-    margin: 0 14px;
-    padding-left: 0;
-  }
-
-  .uptime-windows { grid-template-columns: repeat(5, minmax(42px, 1fr)); }
-
-  .status-note { margin-top: 18px; }
+  .windows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .facts:not(.windows) { grid-template-columns: 1fr 1fr; }
 }
 
-@media (max-width: 420px) {
-  .service-row__summary { grid-template-columns: minmax(0, 1fr) 20px 28px; }
-  .service-state { width: 20px; font-size: 0; }
-  .service-state > span { width: 8px; height: 8px; }
-  .service-identity > div > span { max-width: 180px; }
+@container status (max-width: 470px) {
+  .update-note { display: none; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .refresh-button svg.spinning,
-  .service-expand svg,
-  .loading-feature,
-  .loading-controls,
-  .loading-group { animation: none; }
+@container status (max-width: 405px) {
+  .service-grid.entry,
+  .has-uptime .service-grid.entry {
+    grid-template-columns: minmax(0, 1fr) auto 34px;
+    grid-template-areas:
+      "name name expand"
+      "health health health"
+      "latency latency latency";
+    gap: 8px;
+  }
+  .has-uptime .service-grid.entry {
+    grid-template-areas:
+      "name name expand"
+      "health health health"
+      "uptime latency latency";
+  }
+  .health { justify-self: start; }
+  .measure { gap: 5px; }
+  .windows { grid-template-columns: 1fr 1fr; }
+  .summary-key { gap: 9px; }
+  .summary-key li { gap: 4px; }
+  .monitor { width: 100%; }
+  .monitor button { flex: 1 1 auto; padding: 4px; }
+  .group-heading { gap: 3px 8px; }
+}
+
+@container status (max-width: 325px) {
+  .refresh { width: 40px; padding-inline: 8px; }
+  .refresh span { display: none; }
+  .status-heading h1 { font-size: 23px; }
+  .summary-key { grid-template-columns: 1.12fr 1fr; gap: 8px; font-size: 12px; }
+  .summary-key li { gap: 3px; }
+  .summary-key svg { width: 14px; height: 14px; }
+  .toggle { padding-inline: 9px; }
+  .toggle svg { display: none; }
+  .has-uptime .service-grid.entry {
+    grid-template-areas:
+      "name name expand"
+      "health health health"
+      "uptime uptime uptime"
+      "latency latency latency";
+  }
+}
+
+@media (pointer: coarse) {
+  .monitor button { min-height: 38px; }
+  .refresh { min-width: 44px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinning { animation: status-spin 1.2s linear infinite; }
+  @keyframes status-spin { to { transform: rotate(360deg); } }
 }
 </style>

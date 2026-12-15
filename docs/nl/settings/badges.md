@@ -146,6 +146,7 @@ Wil je niet handmatig raw JSON-URL's plakken? Met deze door de community gebouwd
 
 | Tool | Beschrijving |
 | :--- | :--- |
+| [Nuvio Wiki Badge Editor](/tools#badge-editor) | Kies een sjabloon of maak een regel met trefwoorden of een reguliere expressie. Test meerdere streamtitels en exporteer het JSON-bestand. Je bewerkt de badges in je eigen browser. |
 | [Badger](https://nintle.github.io/Badger/) | De meest populaire badge-editor — blader door community-sjablonen, schakel afzonderlijke badges in/uit, verander kleuren en afbeeldingen, bekijk voorbeelden met echte titels en genereer een deelbare JSON-URL. ([GitHub](https://github.com/Nintle/Badger)) |
 | [BetterFormatter-configurator](https://9mousaa.github.io/BetterFormatter/) | Bouw aangepaste BetterFormatter-presets met een visuele editor — kies stijl, lay-out, modus en DV-verwerking. |
 

@@ -1,0 +1,130 @@
+/* Shared primitives for embedded tools, the dedicated workspace, and dialogs.
+   Keep the selectors low-specificity: individual editors own their layouts. */
+:root {
+  --tool-action: var(--color-fd-primary, #6b16ed);
+  --tool-action-hover: #5410c0;
+  --tool-success: #087352;
+  --tool-warning: #945309;
+  --tool-danger: #b42439;
+}
+
+.dark {
+  --tool-action: #7242d6;
+  --tool-action-hover: #6635d1;
+  --tool-success: #78dcac;
+  --tool-warning: #fbbf69;
+  --tool-danger: #ff91a0;
+}
+
+.wiki-tool {
+  min-width: 0;
+  color: var(--color-fd-foreground);
+  font: 400 14px/1.5 var(--vp-font-family-base);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  accent-color: var(--color-fd-primary);
+}
+
+:where(.wiki-tool) :where(h1, h2, h3, h4, p, fieldset, legend) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+:where(.wiki-tool) :where(h1, h2, h3, h4) {
+  color: var(--color-fd-foreground);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+}
+
+:where(.wiki-tool) h1 { font-size: clamp(26px, 4vw, 32px); font-weight: 700; }
+:where(.wiki-tool) h2 { font-size: 20px; }
+:where(.wiki-tool) h3 { font-size: 18px; }
+:where(.wiki-tool) h4 { font-size: 15px; }
+
+:where(.wiki-tool) :where(button, input, select, textarea) {
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+}
+
+:where(.wiki-tool) :where(fieldset, figure) { min-width: 0; }
+:where(.wiki-tool) :where(button, select, input[type="checkbox"], input[type="radio"]):enabled { cursor: pointer; }
+:where(.wiki-tool) :where(button, input, select, textarea):disabled { cursor: not-allowed; opacity: 0.6; }
+:where(.wiki-tool) :where(a:not([class])) { color: var(--color-fd-primary); text-decoration: underline; text-underline-offset: 3px; }
+
+.tool-panel {
+  min-width: 0;
+  padding: clamp(16px, 3cqi, 24px);
+  border: 1px solid var(--color-fd-border);
+  border-radius: 12px;
+  background: var(--color-fd-card);
+}
+
+.tool-btn {
+  display: inline-flex;
+  min-height: 38px;
+  max-width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 8px;
+  background: var(--color-fd-secondary);
+  color: var(--color-fd-foreground);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  text-decoration: none;
+  transition: background-color 140ms, border-color 140ms, color 140ms;
+}
+
+.tool-btn :where(svg) { flex-shrink: 0; width: 16px; height: 16px; }
+.tool-btn:where(:not(:disabled, [aria-disabled="true"]):hover) {
+  background: var(--color-fd-accent);
+  color: var(--color-fd-primary);
+}
+.tool-btn--quiet { background: transparent; border-color: transparent; }
+.tool-btn--quiet:where(:hover) { background: var(--color-fd-accent); }
+.tool-btn--primary { background: var(--tool-action); color: white; border-color: transparent; }
+.tool-btn--primary:where(:not(:disabled, [aria-disabled="true"]):hover) { background: var(--tool-action-hover); }
+.tool-btn--danger {
+  color: var(--tool-danger);
+  border-color: color-mix(in srgb, currentColor 32%, var(--color-fd-border));
+  background: color-mix(in srgb, currentColor 5%, var(--color-fd-card));
+}
+.tool-btn--danger:where(:not(:disabled, [aria-disabled="true"]):hover) { background: color-mix(in srgb, currentColor 12%, var(--color-fd-card)); }
+.tool-btn--sm { min-height: 32px; padding: 5px 10px; font-size: 13px; }
+
+.tool-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-fd-foreground) 15%, var(--color-fd-border));
+  border-radius: 8px;
+  background: var(--color-fd-background);
+  color: var(--color-fd-foreground);
+  line-height: 1.5;
+}
+.tool-input:where(select) { appearance: auto; }
+.tool-input:where(textarea) { resize: vertical; }
+.tool-input::placeholder { color: var(--color-fd-muted-foreground); }
+.tool-input[aria-invalid="true"] { border-color: var(--tool-danger); }
+.tool-muted, .tool-hint { color: var(--color-fd-muted-foreground); }
+.tool-hint { font-size: 13px; line-height: 1.5; }
+.tool-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tool-stack { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; }
+
+.wiki-tool :focus-visible, .tool-input:focus-visible, .tool-btn:focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 3px;
+}
+
+@media (pointer: coarse) {
+  .tool-btn:not(.tool-btn--sm) { min-height: 44px; }
+  .tool-input { font-size: 16px; }
+}

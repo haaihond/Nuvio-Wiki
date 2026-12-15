@@ -1,12 +1,8 @@
 ---
 title: Tools
-description: Web-based configuration and synchronization utilities for Nuvio.
+description: Set up Nuvio, customize stream badges and safely move data between accounts.
 aside: false
 pageClass: tools-page
 ---
-
-# Tools
-
-A collection of web-based utilities to configure, customize, and sync Nuvio. Select a tool below to get started.
 
 <NuvioToolsContainer />

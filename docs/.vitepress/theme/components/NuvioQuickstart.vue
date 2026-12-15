@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { ref, reactive, computed, nextTick, onBeforeUnmount, watch } from 'vue'
+import { ref, reactive, computed, nextTick, onBeforeUnmount, onDeactivated, watch } from 'vue'
 import { useData, withBase } from 'vitepress'
+import {
+  ArrowLeft, ArrowRight, Check, ChevronDown, Circle, CircleAlert, CircleCheck,
+  CloudLightning, ExternalLink, Eye, EyeOff, Globe, LoaderCircle, LockKeyhole,
+  RotateCcw, ShieldCheck, Zap
+} from '@lucide/vue'
+import SetupValue from './SetupValue.vue'
 
 const { lang } = useData()
 
@@ -16,58 +22,55 @@ const props = withDefaults(defineProps<{
 
 const translations = {
   en: {
-    question: 'Do you want to use a paid debrid service for a much smoother, faster experience?',
-    questionDesc: 'Pick the option that suits you. You can always change it later.',
-    yes: 'Yes, use debrid',
-    yesDesc: 'Use TorBox with AIOStreams. It costs money, but playback is usually faster and more reliable.',
-    no: 'No, use HTTPS streams',
-    noDesc: 'Use PenguPlay without paying for debrid. Stream availability can vary by source.',
+    profilesLabel: 'Profiles',
+    accountLabel: 'Account',
+    verifyLabel: 'Verification',
+    reviewLabel: 'Review',
+    stepsLabel: 'Setup progress',
+    matchingLabel: 'Keys and password',
+    sharedNote: 'This selection affects Main and every profile that shares its add-ons.',
+    security: 'Your details go through the wiki to Nuvio to look up your profiles.',
+    show: 'Show',
+    hide: 'Hide',
+    question: 'Choose a streaming source',
+    yesDesc: 'Use your TorBox subscription for faster, more consistent playback through AIOStreams.',
+    noDesc: 'Stream over HTTPS after a short verification. Availability depends on the source.',
     recommended: 'Recommended',
-    paidLabel: 'Paid path',
-    freeLabel: 'Free path',
-    paidIncludes: 'You will need a TorBox account.',
-    freeIncludes: 'You will complete a quick human check here in Nuvio.',
-    choosePath: 'Use this option',
-    changePath: 'Change setup path',
+    paidLabel: 'Paid',
+    freeLabel: 'Free',
     guidedSetup: 'Quick setup',
     paidTitle: 'TorBox and AIOStreams',
-    paidIntro: 'This takes a few short steps. Have your TorBox account ready.',
     freeTitle: 'PenguPlay',
-    freeIntro: 'Complete a quick human check and Nuvio will add PenguPlay with its default settings.',
     stepOf: 'Step {current} of {total}',
     back: 'Back',
     continue: 'Continue',
     accountPageTitle: 'Sign in to Nuvio',
-    accountPageDesc: 'Use your existing account. If you are new, these details will create one.',
+    accountPageDesc: 'Use your Nuvio sign-in details. If you’re new, we’ll create your account when you install.',
     profilesPageTitle: 'Choose Nuvio profiles',
-    profilesPageDesc: 'Select every profile where this streaming setup should be installed.',
-    profilesFallback: 'No existing account was found with these details. A new account will use the Main profile. If you already have an account, go back and check your password.',
-    profileSharesPrimary: 'Uses the Main profile\'s addons',
+    profilesPageDesc: 'Select the profiles that should use this add-on.',
+    profilesFallback: 'These details didn’t match an account. New accounts start with the Main profile. Already have an account? Go back and check your password.',
+    profileSharesPrimary: 'Shares add-ons with Main',
     profilesRequiredError: 'Choose at least one Nuvio profile.',
     profilesLoading: 'Loading profiles…',
     torboxPageTitle: 'Connect TorBox',
-    torboxPageDesc: 'Copy your API key from TorBox settings and paste it below.',
-    modePageTitle: 'How do you want AIOStreams set up?',
-    modePageDesc: 'The simple option works well for most people. Advanced lets you change the catalog and matching keys.',
+    torboxPageDesc: 'Copy your API key from TorBox settings.',
+    modePageTitle: 'Configure AIOStreams',
+    modePageDesc: 'Keep the default catalog or choose your own.',
     catalogPageTitle: 'Choose a catalog',
     catalogPageDesc: 'This controls where the home-screen rows and titles come from.',
-    matchingPageTitle: 'Add matching keys',
-    matchingPageDesc: 'These are optional. Leave them blank if you do not use TMDB or TVDB.',
-    penguPageTitle: 'One quick check',
-    penguPageDesc: 'Complete the check below so Nuvio can create your personal PenguPlay add-on.',
-    reviewTitle: 'Check everything once more',
-    reviewDesc: 'If this looks right, start the installation.',
+    matchingPageTitle: 'Matching and password',
+    matchingPageDesc: 'TMDB and TVDB keys are optional.',
+    penguPageTitle: 'Verify with Cloudflare',
+    penguPageDesc: 'Complete this check to create a personal PenguPlay add-on.',
+    reviewTitle: 'Review your setup',
+    reviewDesc: 'Check the profiles and settings before you install.',
     reviewAccount: 'Nuvio account',
     reviewProfiles: 'Install on',
-    reviewStreaming: 'Streaming addon',
+    reviewStreaming: 'Streaming add-on',
     reviewCatalog: 'Catalog',
     reviewMatching: 'Matching keys',
-    reviewReady: 'Ready',
     reviewNotAdded: 'Not added',
     edit: 'Edit',
-    title: 'Account details',
-    nuvioAccount: 'Nuvio account',
-    newAccountsAuto: 'The same form works for new and existing accounts',
     emailLabel: 'Email address',
     emailPlaceholder: 'you@example.com',
     emailReqError: 'Enter your email address.',
@@ -75,11 +78,7 @@ const translations = {
     passwordLabel: 'Nuvio password',
     passwordPlaceholder: 'At least 6 characters',
     passwordMinError: 'Your Nuvio password must be at least 6 characters.',
-    torboxTitle: 'TorBox',
-    torboxDesc: 'Your key is available in TorBox settings',
-    needTorbox: 'Need TorBox?',
-    torboxRefDesc: 'Open the subscription page with my referral',
-    getTorbox: 'Get TorBox',
+    torboxRefDesc: 'Get TorBox with my referral link',
     torboxKeyLabel: 'TorBox API key',
     torboxKeyPlaceholder: 'Paste your TorBox API key',
     torboxHelpLink: 'TorBox settings',
@@ -90,27 +89,23 @@ const translations = {
     regenerate: 'Regenerate',
     modeLabel: 'Setup mode',
     simpleMode: 'Simple',
-    simpleModeDesc: 'Use the usual defaults',
+    simpleModeDesc: 'Keep compatible metadata or add Nuvio Catalog.',
     advancedMode: 'Advanced',
-    advancedModeDesc: 'Choose the catalog and add matching keys',
-    advanced: 'Advanced options',
-    advancedSub: 'Only change what you need',
-    catalogLabel: 'Catalog addon',
+    advancedModeDesc: 'Choose a catalog and add optional matching keys.',
+    catalogLabel: 'Catalog add-on',
     catalogHelp: 'Nuvio Catalog is the default in both setup modes.',
     catalogNuvio: 'Nuvio Catalog (recommended)',
     catalogAutomatic: 'Keep existing metadata, otherwise Nuvio Catalog',
     catalogCinemeta: 'Cinemeta',
-    catalogNone: 'No catalog addon',
+    catalogNone: 'No catalog add-on',
     catalogCustom: 'Custom manifest URL',
     customCatalogLabel: 'Catalog manifest URL',
     customCatalogPlaceholder: 'https://example.com/manifest.json',
     customCatalogError: 'Enter a valid HTTPS catalog or manifest URL.',
-    advancedDesc: 'A TMDB key improves title, year, and release matching. Without one, those extra checks stay off.',
+    advancedDesc: 'A TMDB key also enables title, year and release checks.',
     tmdbLabel: 'TMDB API key',
     tvdbLabel: 'TVDB API key',
     optional: 'Optional',
-    penguHumanCheck: 'Human check',
-    penguHumanCheckDesc: 'This prevents automated PenguPlay account creation.',
     penguChecking: 'Loading the check…',
     penguVerifying: 'Creating PenguPlay…',
     penguConnected: 'Check complete',
@@ -119,33 +114,25 @@ const translations = {
     penguExpired: 'The check expired. Please complete it again.',
     penguManifestError: 'Complete the human check before continuing.',
     submitPaid: 'Install AIOStreams',
-    submitFree: 'Install PenguPlay in Nuvio',
-    privacyPaid: 'Credentials are sent only to Nuvio, TorBox, and Midnight\'s AIOStreams instance for this setup request.',
-    privacyFree: 'No account is needed. Cloudflare handles the human check, then Nuvio creates your private PenguPlay add-on.',
+    submitFree: 'Install PenguPlay',
+    privacyPaid: 'The wiki sends your sign-in details to Nuvio and uses TorBox and Midnight’s AIOStreams instance to configure the add-on.',
+    privacyFree: 'Cloudflare checks your verification. The wiki uses your Nuvio account to install the private PenguPlay add-on.',
     buildingTitle: 'Setting things up',
     validating: 'Validate details',
     checkTorbox: 'Check TorBox',
     checkPenguplay: 'Check PenguPlay',
     connectNuvio: 'Connect Nuvio',
     buildAiostreams: 'Build AIOStreams',
-    installAddons: 'Install addons',
-    complete: 'Complete',
+    installAddons: 'Install add-ons',
     readyTitle: 'Your Nuvio setup is ready',
-    addonAio: 'AIOStreams',
-    addonCatalog: 'Nuvio Catalog',
-    addonPenguplay: 'PenguPlay',
     aioManifestLabel: 'AIOStreams manifest',
-    copy: 'Copy',
-    copied: 'Copied',
     openAioSettings: 'Open AIOStreams settings',
     startOver: 'Start over',
-    retryBtn: 'Try again',
+    dismiss: 'Dismiss',
     checkFieldBtn: 'Check field',
     setupStopped: 'Setup stopped',
-    keysSecureNote: 'Keys are never stored here',
     yourCredentials: 'Your credentials',
-    credentialsNote: 'Save these now - they will not be shown again.',
-    nuvioEmail: 'Nuvio email',
+    credentialsNote: 'Save these details before you leave. Keep passwords and links private.',
     nuvioPasswordLabel: 'Nuvio password',
     aiostreamsPasswordLabel: 'AIOStreams settings password',
     showNuvioPassword: 'Show Nuvio password',
@@ -154,58 +141,55 @@ const translations = {
     hideTorboxApiKey: 'Hide TorBox API key'
   },
   nl: {
-    question: 'Wil je een betaalde debridservice gebruiken voor een veel soepelere en snellere ervaring?',
-    questionDesc: 'Kies wat bij je past. Je kunt dit later altijd veranderen.',
-    yes: 'Ja, gebruik debrid',
-    yesDesc: 'Gebruik TorBox met AIOStreams. Het kost geld, maar afspelen is meestal sneller en betrouwbaarder.',
-    no: 'Nee, gebruik HTTPS-streams',
-    noDesc: 'Gebruik PenguPlay zonder voor debrid te betalen. Het aanbod kan per bron verschillen.',
+    profilesLabel: 'Profielen',
+    accountLabel: 'Account',
+    verifyLabel: 'Verificatie',
+    reviewLabel: 'Controleren',
+    stepsLabel: 'Voortgang',
+    matchingLabel: 'Sleutels en wachtwoord',
+    sharedNote: 'Je wijzigt hiermee het hoofdprofiel en alle profielen die de addons ervan gebruiken.',
+    security: 'Je gegevens gaan via de wiki naar Nuvio om je profielen op te halen.',
+    show: 'Toon',
+    hide: 'Verberg',
+    question: 'Kies een streamingbron',
+    yesDesc: 'Gebruik je TorBox-abonnement voor sneller en stabieler afspelen via AIOStreams.',
+    noDesc: 'Stream via HTTPS na een korte controle. Het aanbod verschilt per bron.',
     recommended: 'Aanbevolen',
-    paidLabel: 'Betaalde route',
-    freeLabel: 'Gratis route',
-    paidIncludes: 'Je hebt een TorBox-account nodig.',
-    freeIncludes: 'Je voltooit hier in Nuvio een korte menselijke controle.',
-    choosePath: 'Gebruik deze optie',
-    changePath: 'Wijzig installatieroute',
+    paidLabel: 'Betaald',
+    freeLabel: 'Gratis',
     guidedSetup: 'Snelle installatie',
     paidTitle: 'TorBox en AIOStreams',
-    paidIntro: 'Dit bestaat uit een paar korte stappen. Houd je TorBox-account bij de hand.',
     freeTitle: 'PenguPlay',
-    freeIntro: 'Voltooi een korte menselijke controle en Nuvio voegt PenguPlay met de standaardinstellingen toe.',
     stepOf: 'Stap {current} van {total}',
     back: 'Terug',
     continue: 'Verder',
     accountPageTitle: 'Meld je aan bij Nuvio',
-    accountPageDesc: 'Gebruik je bestaande account. Ben je nieuw, dan wordt met deze gegevens een account gemaakt.',
+    accountPageDesc: 'Gebruik je inloggegevens van Nuvio. Ben je nieuw? Dan maken we je account bij de installatie aan.',
     profilesPageTitle: 'Kies Nuvio-profielen',
-    profilesPageDesc: 'Selecteer elk profiel waarop deze streamingconfiguratie moet worden geïnstalleerd.',
-    profilesFallback: 'Er is geen bestaand account gevonden met deze gegevens. Een nieuw account gebruikt het hoofdprofiel. Heb je al een account, ga dan terug en controleer je wachtwoord.',
-    profileSharesPrimary: 'Gebruikt de addons van het hoofdprofiel',
+    profilesPageDesc: 'Kies de profielen die deze addon moeten gebruiken.',
+    profilesFallback: 'Deze gegevens komen niet overeen met een account. Nieuwe accounts beginnen met het hoofdprofiel. Heb je al een account? Ga terug en controleer je wachtwoord.',
+    profileSharesPrimary: 'Deelt addons met het hoofdprofiel',
     profilesRequiredError: 'Kies minimaal één Nuvio-profiel.',
     profilesLoading: 'Profielen laden…',
     torboxPageTitle: 'Koppel TorBox',
-    torboxPageDesc: 'Kopieer je API-sleutel uit de TorBox-instellingen en plak hem hieronder.',
-    modePageTitle: 'Hoe wil je AIOStreams instellen?',
-    modePageDesc: 'De eenvoudige optie werkt voor de meeste mensen. Met Geavanceerd pas je de catalogus en koppelsleutels aan.',
+    torboxPageDesc: 'Kopieer je API-sleutel uit de TorBox-instellingen.',
+    modePageTitle: 'AIOStreams instellen',
+    modePageDesc: 'Gebruik de standaardcatalogus of kies er zelf een.',
     catalogPageTitle: 'Kies een catalogus',
     catalogPageDesc: 'Hiermee bepaal je waar de rijen en titels op het startscherm vandaan komen.',
-    matchingPageTitle: 'Voeg koppelsleutels toe',
-    matchingPageDesc: 'Deze zijn optioneel. Laat ze leeg als je TMDB of TVDB niet gebruikt.',
-    penguPageTitle: 'Nog één korte controle',
-    penguPageDesc: 'Voltooi de controle hieronder zodat Nuvio je persoonlijke PenguPlay-addon kan maken.',
-    reviewTitle: 'Controleer alles nog één keer',
-    reviewDesc: 'Klopt alles, start dan de installatie.',
+    matchingPageTitle: 'Koppelsleutels en wachtwoord',
+    matchingPageDesc: 'Sleutels voor TMDB en TVDB zijn optioneel.',
+    penguPageTitle: 'Verificatie via Cloudflare',
+    penguPageDesc: 'Voltooi deze controle om je eigen PenguPlay-addon te maken.',
+    reviewTitle: 'Controleer je instellingen',
+    reviewDesc: 'Controleer je profielen en instellingen voor de installatie.',
     reviewAccount: 'Nuvio-account',
     reviewProfiles: 'Installeren op',
     reviewStreaming: 'Streaming-addon',
     reviewCatalog: 'Catalogus',
     reviewMatching: 'Koppelsleutels',
-    reviewReady: 'Gereed',
     reviewNotAdded: 'Niet toegevoegd',
     edit: 'Wijzig',
-    title: 'Accountgegevens',
-    nuvioAccount: 'Nuvio-account',
-    newAccountsAuto: 'Dit formulier werkt voor nieuwe en bestaande accounts',
     emailLabel: 'E-mailadres',
     emailPlaceholder: 'je@voorbeeld.com',
     emailReqError: 'Voer je e-mailadres in.',
@@ -213,11 +197,7 @@ const translations = {
     passwordLabel: 'Nuvio-wachtwoord',
     passwordPlaceholder: 'Minimaal 6 tekens',
     passwordMinError: 'Je Nuvio-wachtwoord moet minimaal 6 tekens lang zijn.',
-    torboxTitle: 'TorBox',
-    torboxDesc: 'Je vindt de sleutel in de TorBox-instellingen',
-    needTorbox: 'TorBox nodig?',
-    torboxRefDesc: 'Open de abonnementspagina met mijn referral',
-    getTorbox: 'TorBox verkrijgen',
+    torboxRefDesc: 'Neem TorBox via mijn verwijzingslink',
     torboxKeyLabel: 'TorBox API-sleutel',
     torboxKeyPlaceholder: 'Plak je TorBox API-sleutel',
     torboxHelpLink: 'TorBox-instellingen',
@@ -228,11 +208,9 @@ const translations = {
     regenerate: 'Genereer nieuwe',
     modeLabel: 'Installatiemodus',
     simpleMode: 'Eenvoudig',
-    simpleModeDesc: 'Gebruik de gebruikelijke instellingen',
+    simpleModeDesc: 'Behoud geschikte metadata of voeg Nuvio Catalog toe.',
     advancedMode: 'Geavanceerd',
-    advancedModeDesc: 'Kies de catalogus en voeg koppelsleutels toe',
-    advanced: 'Geavanceerde opties',
-    advancedSub: 'Wijzig alleen wat je nodig hebt',
+    advancedModeDesc: 'Kies een catalogus en voeg eventueel koppelsleutels toe.',
     catalogLabel: 'Catalogus-addon',
     catalogHelp: 'Nuvio Catalog is de standaard in beide installatiemodi.',
     catalogNuvio: 'Nuvio Catalog (aanbevolen)',
@@ -243,12 +221,10 @@ const translations = {
     customCatalogLabel: 'Catalogus-manifest-URL',
     customCatalogPlaceholder: 'https://voorbeeld.nl/manifest.json',
     customCatalogError: 'Voer een geldige HTTPS-catalogus- of manifest-URL in.',
-    advancedDesc: 'Een TMDB-sleutel verbetert het koppelen van titel, jaar en releasedatum. Zonder sleutel blijven die extra controles uit.',
+    advancedDesc: 'Met een TMDB-sleutel controleert AIOStreams ook de titel, het jaar en de releasedatum.',
     tmdbLabel: 'TMDB API-sleutel',
     tvdbLabel: 'TVDB API-sleutel',
     optional: 'Optioneel',
-    penguHumanCheck: 'Menselijke controle',
-    penguHumanCheckDesc: 'Dit voorkomt dat automatisch PenguPlay-accounts worden aangemaakt.',
     penguChecking: 'Controle laden…',
     penguVerifying: 'PenguPlay maken…',
     penguConnected: 'Controle voltooid',
@@ -257,9 +233,9 @@ const translations = {
     penguExpired: 'De controle is verlopen. Voltooi hem opnieuw.',
     penguManifestError: 'Voltooi de menselijke controle voordat je verdergaat.',
     submitPaid: 'Installeer AIOStreams',
-    submitFree: 'Installeer PenguPlay in Nuvio',
-    privacyPaid: 'Inloggegevens worden alleen naar Nuvio, TorBox en de AIOStreams-instantie van Midnight gestuurd.',
-    privacyFree: 'Je hebt geen account nodig. Cloudflare voert de menselijke controle uit, waarna Nuvio je privé-PenguPlay-addon maakt.',
+    submitFree: 'Installeer PenguPlay',
+    privacyPaid: 'De wiki stuurt je inloggegevens naar Nuvio en gebruikt TorBox en de AIOStreams-instantie van Midnight om de addon in te stellen.',
+    privacyFree: 'Cloudflare voert de controle uit. De wiki gebruikt je Nuvio-account om de privé-addon van PenguPlay te installeren.',
     buildingTitle: 'Bezig met instellen',
     validating: 'Gegevens valideren',
     checkTorbox: 'TorBox controleren',
@@ -267,23 +243,15 @@ const translations = {
     connectNuvio: 'Nuvio verbinden',
     buildAiostreams: 'AIOStreams bouwen',
     installAddons: 'Addons installeren',
-    complete: 'Voltooid',
     readyTitle: 'Je Nuvio-setup is gereed',
-    addonAio: 'AIOStreams',
-    addonCatalog: 'Nuvio Catalog',
-    addonPenguplay: 'PenguPlay',
     aioManifestLabel: 'AIOStreams-manifest',
-    copy: 'Kopiëren',
-    copied: 'Gekopieerd',
     openAioSettings: 'Open AIOStreams-instellingen',
     startOver: 'Opnieuw beginnen',
-    retryBtn: 'Opnieuw proberen',
+    dismiss: 'Sluiten',
     checkFieldBtn: 'Controleer veld',
     setupStopped: 'Setup gestopt',
-    keysSecureNote: 'Sleutels worden hier nooit opgeslagen',
     yourCredentials: 'Jouw inloggegevens',
-    credentialsNote: 'Sla deze nu op - ze worden niet opnieuw getoond.',
-    nuvioEmail: 'Nuvio e-mail',
+    credentialsNote: 'Bewaar deze gegevens voordat je vertrekt. Houd wachtwoorden en links privé.',
     nuvioPasswordLabel: 'Nuvio-wachtwoord',
     aiostreamsPasswordLabel: 'AIOStreams-instellingenwachtwoord',
     showNuvioPassword: 'Nuvio-wachtwoord tonen',
@@ -352,6 +320,9 @@ const profilesLoaded = ref(false)
 
 const showNuvioPassword = ref(false)
 const showTorboxApiKey = ref(false)
+const showAioPassword = ref(false)
+const root = ref<HTMLElement>()
+const heading = ref<HTMLElement>()
 const turnstileContainer = ref<HTMLElement | null>(null)
 const turnstileReady = ref(false)
 const turnstileLoading = ref(false)
@@ -397,9 +368,22 @@ const wizardStepLabel = computed(() => t.value.stepOf
   .replace('{current}', String(formPage.value + 1))
   .replace('{total}', String(wizardPages.value.length)))
 
-const wizardProgress = computed(() =>
-  `${((formPage.value + 1) / wizardPages.value.length) * 100}%`
-)
+const stepLabels = computed(() => ({
+  account: t.value.accountLabel,
+  profiles: t.value.profilesLabel,
+  torbox: 'TorBox',
+  mode: t.value.modeLabel,
+  catalog: t.value.reviewCatalog,
+  matching: t.value.matchingLabel,
+  penguplay: t.value.verifyLabel,
+  review: t.value.reviewLabel
+}))
+
+const busy = computed(() => profilesLoading.value || penguplayCreateBusy.value || isSubmitting.value)
+// The API maps a shared profile to Main, and changes to Main also affect all linked profiles.
+const sharedProfileSelected = computed(() => profileOptions.value.some(profile =>
+  profile.usesPrimaryAddons && (form.profileIds.includes(1) || form.profileIds.includes(profile.profileIndex))
+))
 
 const pageTitle = computed(() => ({
   account: t.value.accountPageTitle,
@@ -459,9 +443,6 @@ const result = ref<SetupResult | null>(null)
 const globalError = ref<string | null>(null)
 const lastErrorField = ref<string | null>(null)
 const isSubmitting = ref(false)
-const copySuccess = ref(false)
-
-const resultManifest = computed(() => result.value?.aiostreamsManifest || '')
 
 const resultConfigureUrl = computed(() => result.value?.setupPath === 'https'
   ? ''
@@ -496,10 +477,27 @@ function generatePassword() {
   errors.aiostreamsPassword = ''
 }
 
+type ReviewItem = { label: string; value: string; page?: WizardPage }
+
+const reviewItems = computed(() => {
+  const debrid = setupPath.value === 'debrid'
+  const custom = debrid && setupMode.value === 'advanced'
+  const items: ReviewItem[] = [
+    { label: t.value.reviewAccount, value: form.email, page: 'account' },
+    { label: t.value.reviewProfiles, value: profileSummary.value, page: 'profiles' },
+    { label: t.value.reviewStreaming, value: debrid ? t.value.paidTitle : t.value.freeTitle, page: debrid ? 'torbox' : 'penguplay' },
+    { label: t.value.reviewCatalog, value: custom ? catalogName.value : t.value.catalogAutomatic, page: custom ? 'catalog' : undefined }
+  ]
+  if (debrid) items.push({ label: t.value.modeLabel, value: custom ? t.value.advancedMode : t.value.simpleMode, page: 'mode' })
+  if (custom) items.push({ label: t.value.reviewMatching, value: matchingSummary.value, page: 'matching' })
+  return items
+})
+
 function selectPath(path: SetupPath) {
   if (path === 'debrid') resetPenguplayConnection()
   setupPath.value = path
   formPage.value = 0
+  clearErrors()
   globalError.value = null
   currentView.value = 'form'
 }
@@ -638,21 +636,22 @@ async function renderPenguplayChallenge() {
   turnstileLoading.value = true
   errors.penguplayAuth = ''
   try {
-    const configRequest = fetch(withBase('/api/penguplay/turnstile-config'))
-    await loadTurnstileScript()
-    const response = await configRequest
+    const [response] = await Promise.all([
+      fetch(withBase('/api/penguplay/turnstile-config')),
+      loadTurnstileScript()
+    ])
     const data = await response.json().catch(() => ({}))
     if (!response.ok || typeof data?.siteKey !== 'string' || !data.siteKey) {
       throw new Error(data?.error || t.value.penguLoadError)
     }
 
     await nextTick()
-    if (!turnstileContainer.value || !window.turnstile) throw new Error(t.value.penguLoadError)
+    if (!turnstileContainer.value || !window.turnstile) return
     turnstileWidgetId = window.turnstile.render(turnstileContainer.value, {
       sitekey: data.siteKey,
       action: 'penguplay-create',
       theme: 'auto',
-      size: 'flexible',
+      size: turnstileContainer.value.clientWidth < 300 ? 'compact' : 'flexible',
       callback: (token: string) => {
         turnstileReady.value = Boolean(token)
         errors.penguplayAuth = ''
@@ -760,7 +759,7 @@ function validatePage(page: WizardPage): string | null {
   if (page === 'catalog' && form.catalogMode === 'custom') {
     try {
       const url = new URL(form.customCatalogUrl)
-      if (url.protocol !== 'https:') throw new Error()
+      if (url.protocol !== 'https:' || url.username || url.password) throw new Error()
     } catch {
       errors.customCatalogUrl = t.value.customCatalogError
       return 'customCatalogUrl'
@@ -783,7 +782,7 @@ function validatePage(page: WizardPage): string | null {
 async function focusField(field: string | null) {
   if (!field) return
   await nextTick()
-  document.getElementById(field)?.focus()
+  root.value?.querySelector<HTMLElement>('#' + field)?.focus()
 }
 
 function openWizardPage(page: WizardPage) {
@@ -791,10 +790,35 @@ function openWizardPage(page: WizardPage) {
   formPage.value = index >= 0 ? index : 0
 }
 
-async function goNext() {
-  if (penguplayCreateBusy.value) return
+function revisit(page: WizardPage) {
+  if (busy.value) return
   clearErrors()
   globalError.value = null
+  lastErrorField.value = null
+  openWizardPage(page)
+}
+
+function concealSecrets() {
+  showNuvioPassword.value = false
+  showTorboxApiKey.value = false
+  showAioPassword.value = false
+}
+
+onDeactivated(concealSecrets)
+watch([currentView, currentPage], async () => {
+  concealSecrets()
+  if (currentPage.value !== 'penguplay' && turnstileWidgetId) removeTurnstileWidget()
+  await nextTick()
+  if (!root.value?.isConnected) return
+  heading.value?.focus({ preventScroll: true })
+  if (root.value.getBoundingClientRect().top < 120) root.value.scrollIntoView({ block: 'start' })
+}, { flush: 'post' })
+
+async function goNext() {
+  if (busy.value) return
+  clearErrors()
+  globalError.value = null
+  lastErrorField.value = null
   const invalidField = validatePage(currentPage.value)
   if (invalidField) {
     await focusField(invalidField)
@@ -817,10 +841,9 @@ async function goNext() {
 }
 
 function goBack() {
+  clearErrors()
   globalError.value = null
-  if (currentPage.value === 'penguplay' && !penguplayConnected.value) {
-    removeTurnstileWidget()
-  }
+  lastErrorField.value = null
   if (formPage.value === 0) {
     changePath()
     return
@@ -839,13 +862,6 @@ function validateForm(): boolean {
     }
   }
   return true
-}
-
-async function handleCopy() {
-  if (!resultManifest.value) return
-  await navigator.clipboard.writeText(resultManifest.value)
-  copySuccess.value = true
-  setTimeout(() => { copySuccess.value = false }, 1500)
 }
 
 function startOver() {
@@ -875,7 +891,7 @@ function startOver() {
   currentView.value = 'choice'
 }
 
-function handleRetry() {
+function dismissError() {
   globalError.value = null
   currentView.value = 'form'
   if (lastErrorField.value) {
@@ -894,14 +910,14 @@ function handleRetry() {
 }
 
 async function submitSetup() {
-  if (!validateForm()) return
+  if (busy.value || !validateForm()) return
 
   isSubmitting.value = true
   globalError.value = null
   lastErrorField.value = null
   completedSteps.value = []
   activeStep.value = 'details'
-  progressMessage.value = 'Validating details...'
+  progressMessage.value = t.value.validating
   currentView.value = 'progress'
 
   try {
@@ -975,7 +991,7 @@ async function submitSetup() {
     const step = err.step || 'setup'
     globalError.value = errMsg
 
-    if (step === 'torbox') {
+    if (step === 'torbox' || (step === 'details' && /torbox/i.test(errMsg))) {
       errors.torboxApiKey = errMsg
       lastErrorField.value = 'torboxApiKey'
       openWizardPage('torbox')
@@ -993,6 +1009,11 @@ async function submitSetup() {
       errors.email = errMsg
       lastErrorField.value = 'email'
       openWizardPage('account')
+    } else if (step === 'details' && /aiostreams/i.test(errMsg)) {
+      errors.aiostreamsPassword = errMsg
+      lastErrorField.value = 'aiostreamsPassword'
+      setupMode.value = 'advanced'
+      openWizardPage('matching')
     } else if (step === 'details' && /password/i.test(errMsg)) {
       errors.nuvioPassword = errMsg
       lastErrorField.value = 'nuvioPassword'
@@ -1009,437 +1030,444 @@ async function submitSetup() {
 </script>
 
 <template>
-  <div class="quickstart-shell">
-    <section class="quickstart-card" :class="{ 'is-standalone': hideHeader }">
-      <button
-        v-if="!hideHeader"
-        class="quickstart-toggle"
-        type="button"
-        :aria-expanded="!isCollapsed"
-        aria-controls="nuvio-quickstart-body"
-        @click="isCollapsed = !isCollapsed"
-      >
-        <span class="quickstart-toggle__identity">
-          <img :src="withBase('/tools_icon_coloured.webp')" alt="" aria-hidden="true" />
-          <span><strong>Nuvio Quickstart</strong><small>AIOStreams or PenguPlay</small></span>
-        </span>
-        <svg viewBox="0 0 20 20" aria-hidden="true" :class="{ rotated: !isCollapsed }"><path d="m6 8 4 4 4-4" /></svg>
-      </button>
+  <div ref="root" class="wiki-tool not-prose quickstart">
+    <button v-if="!hideHeader" type="button" class="quickstart-toggle tool-group"
+      :aria-expanded="!isCollapsed" aria-controls="nuvio-quickstart-body" @click="isCollapsed = !isCollapsed">
+      <Zap :size="18" aria-hidden="true" />
+      {{ t.guidedSetup }}
+      <ChevronDown :size="16" aria-hidden="true" />
+    </button>
 
-      <div id="nuvio-quickstart-body" v-show="!isCollapsed" class="quickstart-body">
-        <header v-if="currentView === 'choice'" class="choice-heading">
-          <div>
-            <span class="eyebrow">{{ t.guidedSetup }}</span>
-            <h2>{{ t.question }}</h2>
-            <p>{{ t.questionDesc }}</p>
-          </div>
-        </header>
+    <div id="nuvio-quickstart-body" v-show="!isCollapsed" class="tool-stack">
+      <template v-if="currentView === 'choice'">
+        <h2 ref="heading" tabindex="-1">{{ t.question }}</h2>
+        <div class="sources">
+          <button type="button" class="source tool-panel" @click="selectPath('debrid')">
+            <span class="tool-group">
+              <span class="source-icon"><CloudLightning :size="20" aria-hidden="true" /></span>
+              <strong>{{ t.paidTitle }}</strong>
+            </span>
+            <span class="tool-muted">{{ t.yesDesc }}</span>
+            <span class="source-footer tool-group">
+              <span>{{ t.paidLabel }}</span>
+              <span class="recommended">{{ t.recommended }}</span>
+              <ArrowRight :size="18" aria-hidden="true" />
+            </span>
+          </button>
 
-        <header v-else-if="currentView === 'form'" class="quickstart-intro quickstart-intro--simple">
-          <div>
-            <h2>{{ setupPath === 'https' ? t.freeTitle : t.paidTitle }}</h2>
-            <p>{{ setupPath === 'https' ? t.freeIntro : t.paidIntro }}</p>
-          </div>
-        </header>
-
-        <div v-if="currentView === 'choice'" class="path-choice">
-          <div class="path-grid">
-            <button class="path-option path-option--recommended" type="button" @click="selectPath('debrid')">
-              <span class="path-option__top"><i>{{ t.paidLabel }}</i><em>{{ t.recommended }}</em></span>
-              <strong>{{ t.yes }}</strong>
-              <p>{{ t.yesDesc }}</p>
-              <small>{{ t.paidIncludes }}</small>
-              <span class="path-option__action">{{ t.choosePath }} <b aria-hidden="true">→</b></span>
-            </button>
-
-            <button class="path-option" type="button" @click="selectPath('https')">
-              <span class="path-option__top"><i>{{ t.freeLabel }}</i></span>
-              <strong>{{ t.no }}</strong>
-              <p>{{ t.noDesc }}</p>
-              <small>{{ t.freeIncludes }}</small>
-              <span class="path-option__action">{{ t.choosePath }} <b aria-hidden="true">→</b></span>
-            </button>
-          </div>
+          <button type="button" class="source tool-panel" @click="selectPath('https')">
+            <span class="tool-group">
+              <span class="source-icon"><Globe :size="20" aria-hidden="true" /></span>
+              <strong>{{ t.freeTitle }}</strong>
+            </span>
+            <span class="tool-muted">{{ t.noDesc }}</span>
+            <span class="source-footer tool-group">
+              <span>{{ t.freeLabel }}</span>
+              <ArrowRight :size="18" aria-hidden="true" />
+            </span>
+          </button>
         </div>
+      </template>
 
-        <div v-if="globalError" class="inline-alert" role="alert">
-          <span class="inline-alert__mark">!</span>
-          <div><strong>{{ t.setupStopped }}</strong><p>{{ globalError }}</p></div>
-          <button type="button" @click="handleRetry">{{ lastErrorField ? t.checkFieldBtn : t.retryBtn }}</button>
-        </div>
-
-        <form v-if="currentView === 'form'" class="wizard-form" novalidate @submit.prevent="goNext">
-          <div class="wizard-meta">
-            <span>{{ setupPath === 'https' ? t.no : t.yes }}</span>
-            <span>{{ wizardStepLabel }}</span>
+      <div v-else-if="currentView === 'form'" class="wizard tool-panel">
+        <nav class="step-nav" :aria-label="t.stepsLabel">
+          <div class="step-heading">
+            <strong>{{ setupPath === 'https' ? t.freeTitle : t.paidTitle }}</strong>
+            <span class="tool-hint">{{ wizardStepLabel }}</span>
           </div>
-          <div class="wizard-progress" aria-hidden="true"><i :style="{ width: wizardProgress }"></i></div>
-
-          <section class="wizard-page" aria-live="polite">
-            <header class="wizard-page__heading">
-              <h3>{{ pageTitle }}</h3>
-              <p>{{ pageDescription }}</p>
-            </header>
-
-            <div class="wizard-page__content">
-              <template v-if="currentPage === 'account'">
-                <p class="page-note">{{ t.newAccountsAuto }}</p>
-                <label class="field" :class="{ 'has-error': errors.email }">
-                  <span>{{ t.emailLabel }}</span>
-                  <input id="email" v-model="form.email" type="email" :placeholder="t.emailPlaceholder" autocomplete="email" required :aria-invalid="Boolean(errors.email)" :aria-describedby="errors.email ? 'email-error' : undefined" @input="handleAccountInput('email')" />
-                  <small v-if="errors.email" id="email-error">{{ errors.email }}</small>
-                </label>
-                <label class="field" :class="{ 'has-error': errors.nuvioPassword }">
-                  <span>{{ t.passwordLabel }}</span>
-                  <span class="input-action">
-                    <input id="nuvioPassword" v-model="form.nuvioPassword" :type="showNuvioPassword ? 'text' : 'password'" :placeholder="t.passwordPlaceholder" autocomplete="current-password" required :aria-invalid="Boolean(errors.nuvioPassword)" :aria-describedby="errors.nuvioPassword ? 'nuvio-password-error' : undefined" @input="handleAccountInput('nuvioPassword')" />
-                    <button type="button" :aria-label="showNuvioPassword ? t.hideNuvioPassword : t.showNuvioPassword" :aria-pressed="showNuvioPassword" @click="showNuvioPassword = !showNuvioPassword">
-                      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5Z" /><circle cx="10" cy="10" r="2.5" /></svg>
-                    </button>
-                  </span>
-                  <small v-if="errors.nuvioPassword" id="nuvio-password-error">{{ errors.nuvioPassword }}</small>
-                </label>
-              </template>
-
-              <template v-else-if="currentPage === 'profiles'">
-                <p v-if="profileLookupFallback" class="page-note">{{ t.profilesFallback }}</p>
-                <div id="profiles" class="profile-picker" role="group" :aria-label="t.profilesPageTitle" :aria-invalid="Boolean(errors.profiles)">
-                  <label v-for="profile in profileOptions" :key="profile.profileIndex" :class="{ active: form.profileIds.includes(profile.profileIndex) }">
-                    <input v-model="form.profileIds" type="checkbox" :value="profile.profileIndex" @change="errors.profiles = ''" />
-                    <span>
-                      <strong>{{ profile.name }}</strong>
-                      <small v-if="profile.usesPrimaryAddons">{{ t.profileSharesPrimary }}</small>
-                    </span>
-                  </label>
-                </div>
-                <small v-if="errors.profiles" class="profile-picker-error" role="alert">{{ errors.profiles }}</small>
-              </template>
-
-              <template v-else-if="currentPage === 'torbox'">
-                <label class="field" :class="{ 'has-error': errors.torboxApiKey }">
-                  <span class="field-label-row">
-                    <span>{{ t.torboxKeyLabel }}</span>
-                    <a href="https://torbox.app/settings" target="_blank" rel="noreferrer">{{ t.torboxHelpLink }} ↗</a>
-                  </span>
-                  <span class="input-action">
-                    <input id="torboxApiKey" v-model="form.torboxApiKey" :type="showTorboxApiKey ? 'text' : 'password'" :placeholder="t.torboxKeyPlaceholder" autocomplete="off" required :aria-invalid="Boolean(errors.torboxApiKey)" :aria-describedby="errors.torboxApiKey ? 'torbox-api-key-error' : undefined" @input="errors.torboxApiKey = ''" />
-                    <button type="button" :aria-label="showTorboxApiKey ? t.hideTorboxApiKey : t.showTorboxApiKey" :aria-pressed="showTorboxApiKey" @click="showTorboxApiKey = !showTorboxApiKey">
-                      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5Z" /><circle cx="10" cy="10" r="2.5" /></svg>
-                    </button>
-                  </span>
-                  <small v-if="errors.torboxApiKey" id="torbox-api-key-error">{{ errors.torboxApiKey }}</small>
-                </label>
-                <a class="torbox-referral" href="https://torbox.app/subscription?referral=41d1ac85-ee5e-4699-9f0a-92e67cbc2fb2" target="_blank" rel="noreferrer">
-                  <span><strong>{{ t.needTorbox }}</strong><small>{{ t.torboxRefDesc }}</small></span>
-                  <span>{{ t.getTorbox }} ↗</span>
-                </a>
-              </template>
-
-              <div v-else-if="currentPage === 'mode'" class="mode-picker" role="group" :aria-label="t.modeLabel">
-                <button type="button" :class="{ active: setupMode === 'simple' }" :aria-pressed="setupMode === 'simple'" @click="setSetupMode('simple')">
-                  <span>{{ t.simpleMode }}</span><small>{{ t.simpleModeDesc }}</small>
-                </button>
-                <button type="button" :class="{ active: setupMode === 'advanced' }" :aria-pressed="setupMode === 'advanced'" @click="setSetupMode('advanced')">
-                  <span>{{ t.advancedMode }}</span><small>{{ t.advancedModeDesc }}</small>
-                </button>
-              </div>
-
-              <template v-else-if="currentPage === 'catalog'">
-                <label class="field">
-                  <span>{{ t.catalogLabel }}</span>
-                  <select v-model="form.catalogMode" @change="errors.customCatalogUrl = ''">
-                    <option value="nuvio">{{ t.catalogNuvio }}</option>
-                    <option value="cinemeta">{{ t.catalogCinemeta }}</option>
-                    <option value="none">{{ t.catalogNone }}</option>
-                    <option value="custom">{{ t.catalogCustom }}</option>
-                  </select>
-                  <em>{{ t.catalogHelp }}</em>
-                </label>
-                <label v-if="form.catalogMode === 'custom'" class="field" :class="{ 'has-error': errors.customCatalogUrl }">
-                  <span>{{ t.customCatalogLabel }}</span>
-                  <input id="customCatalogUrl" v-model="form.customCatalogUrl" type="url" :placeholder="t.customCatalogPlaceholder" autocomplete="url" :aria-invalid="Boolean(errors.customCatalogUrl)" :aria-describedby="errors.customCatalogUrl ? 'custom-catalog-error' : undefined" @input="errors.customCatalogUrl = ''" />
-                  <small v-if="errors.customCatalogUrl" id="custom-catalog-error">{{ errors.customCatalogUrl }}</small>
-                </label>
-              </template>
-
-              <template v-else-if="currentPage === 'matching'">
-                <p class="page-note">{{ t.advancedDesc }}</p>
-                <div class="matching-fields">
-                  <label class="field"><span>{{ t.tmdbLabel }} <i>{{ t.optional }}</i></span><input id="tmdbApiKey" v-model="form.tmdbApiKey" type="password" autocomplete="off" /></label>
-                  <label class="field"><span>{{ t.tvdbLabel }} <i>{{ t.optional }}</i></span><input id="tvdbApiKey" v-model="form.tvdbApiKey" type="password" autocomplete="off" /></label>
-                </div>
-                <label class="field" :class="{ 'has-error': errors.aiostreamsPassword }">
-                  <span>{{ t.aiostreamsPwdLabel }}</span>
-                  <span class="input-action input-action--text">
-                    <input id="aiostreamsPassword" v-model="form.aiostreamsPassword" type="text" required :aria-invalid="Boolean(errors.aiostreamsPassword)" :aria-describedby="errors.aiostreamsPassword ? 'aiostreams-password-error' : undefined" @input="errors.aiostreamsPassword = ''" />
-                    <button type="button" @click="generatePassword">{{ t.regenerate }}</button>
-                  </span>
-                  <small v-if="errors.aiostreamsPassword" id="aiostreams-password-error">{{ errors.aiostreamsPassword }}</small>
-                  <em v-else>{{ t.aiostreamsPwdHelp }}</em>
-                </label>
-              </template>
-
-              <template v-else-if="currentPage === 'penguplay'">
-                <div class="human-check-card" :class="{ 'is-connected': penguplayConnected }">
-                  <div class="human-check-card__identity">
-                    <span class="human-check-mark" aria-hidden="true">
-                      <svg viewBox="0 0 20 20"><path d="M10 2.5 16 5v4.4c0 3.8-2.4 6.6-6 8.1-3.6-1.5-6-4.3-6-8.1V5l6-2.5Z"/><path v-if="penguplayConnected" d="m7 10 2 2 4-4"/></svg>
-                    </span>
-                    <span>
-                      <strong>{{ penguplayConnected ? t.penguConnected : t.penguHumanCheck }}</strong>
-                      <small>{{ penguplayConnected ? t.penguConnectedDesc : t.penguHumanCheckDesc }}</small>
-                    </span>
-                  </div>
-                  <div v-if="!penguplayConnected" class="turnstile-slot">
-                    <span v-if="turnstileLoading">{{ t.penguChecking }}</span>
-                    <div id="penguplayAuth" ref="turnstileContainer"></div>
-                  </div>
-                </div>
-                <small v-if="errors.penguplayCreate || errors.penguplayAuth" class="human-check-error" role="alert">
-                  {{ errors.penguplayCreate || errors.penguplayAuth }}
-                </small>
-                <p class="page-note page-note--private">{{ t.privacyFree }}</p>
-              </template>
-
-              <template v-else-if="currentPage === 'review'">
-                <div class="review-list">
-                  <div><span><small>{{ t.reviewAccount }}</small><strong>{{ form.email }}</strong></span><button type="button" @click="openWizardPage('account')">{{ t.edit }}</button></div>
-                  <div><span><small>{{ t.reviewProfiles }}</small><strong>{{ profileSummary }}</strong></span><button type="button" @click="openWizardPage('profiles')">{{ t.edit }}</button></div>
-                  <div><span><small>{{ t.reviewStreaming }}</small><strong>{{ setupPath === 'https' ? 'PenguPlay' : 'AIOStreams + TorBox' }}</strong></span><button type="button" @click="openWizardPage(setupPath === 'https' ? 'penguplay' : 'torbox')">{{ t.edit }}</button></div>
-                  <div><span><small>{{ t.reviewCatalog }}</small><strong>{{ setupPath === 'https' || setupMode === 'simple' ? t.catalogAutomatic : catalogName }}</strong></span><button v-if="setupPath === 'debrid' && setupMode === 'advanced'" type="button" @click="openWizardPage('catalog')">{{ t.edit }}</button></div>
-                  <div v-if="setupPath === 'debrid'"><span><small>{{ t.modeLabel }}</small><strong>{{ setupMode === 'simple' ? t.simpleMode : t.advancedMode }}</strong></span><button type="button" @click="openWizardPage('mode')">{{ t.edit }}</button></div>
-                  <div v-if="setupPath === 'debrid' && setupMode === 'advanced'"><span><small>{{ t.reviewMatching }}</small><strong>{{ matchingSummary }}</strong></span><button type="button" @click="openWizardPage('matching')">{{ t.edit }}</button></div>
-                </div>
-                <p class="page-note page-note--private">{{ setupPath === 'https' ? t.privacyFree : t.privacyPaid }}</p>
-              </template>
-            </div>
-          </section>
-
-          <footer class="wizard-footer">
-            <button class="secondary-action" type="button" :disabled="penguplayCreateBusy" @click="goBack">{{ t.back }}</button>
-            <button class="primary-action" type="submit" :disabled="isSubmitting || profilesLoading || penguplayCreateBusy || (currentPage === 'penguplay' && !penguplayCheckComplete)">
-              {{ profilesLoading ? t.profilesLoading : (penguplayCreateBusy ? t.penguVerifying : (currentPage === 'review' ? (setupPath === 'https' ? t.submitFree : t.submitPaid) : t.continue)) }}
-              <svg v-if="currentPage !== 'review'" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M12 6l4 4-4 4" /></svg>
-            </button>
-          </footer>
-        </form>
-
-        <div v-else-if="currentView === 'progress'" class="state-view" aria-live="polite">
-          <div class="state-heading"><span class="loader"></span><div><span class="eyebrow">In progress</span><h2>{{ t.buildingTitle }}</h2><p>{{ progressMessage }}</p></div></div>
-          <ol class="step-track" :style="{ gridTemplateColumns: `repeat(${progressSteps.length}, minmax(0, 1fr))` }">
-            <li v-for="step in progressSteps" :key="step.id" :class="{ active: activeStep === step.id, done: completedSteps.includes(step.id) }">
-              <i></i><span>{{ step.label }}</span>
+          <ol>
+            <li v-for="(page, i) of wizardPages" :key="page">
+              <button type="button" :disabled="i >= formPage || busy"
+                :aria-current="page === currentPage ? 'step' : undefined" @click="revisit(page)">
+                <span><Check v-if="i < formPage" :size="14" aria-hidden="true" /><template v-else>{{ i + 1 }}</template></span>
+                <span>{{ stepLabels[page] }}</span>
+              </button>
             </li>
           </ol>
-        </div>
+          <div class="step-track" aria-hidden="true">
+            <span v-for="(page, i) of wizardPages" :key="page" :class="{ filled: i <= formPage }"></span>
+          </div>
+        </nav>
 
-        <div v-else-if="currentView === 'result' && result" class="state-view result-view" aria-live="polite">
-          <div class="success-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg></div>
-          <span class="eyebrow">{{ t.complete }}</span>
-          <h2>{{ t.readyTitle }}</h2>
-          <p v-if="(lang || '').startsWith('nl')">{{ result.email }} is {{ result.nuvioAccountCreated ? 'aangemaakt' : 'gekoppeld' }}. {{ result.addons.join(' en ') }} is geïnstalleerd op {{ result.installedProfiles }} profiel{{ result.installedProfiles === 1 ? '' : 'en' }}.</p>
-          <p v-else>{{ result.email }} was {{ result.nuvioAccountCreated ? 'created' : 'connected' }}. {{ result.addons.join(' and ') }} {{ result.addons.length === 1 ? 'was' : 'were' }} installed on {{ result.installedProfiles }} profile{{ result.installedProfiles === 1 ? '' : 's' }}.</p>
+        <form class="tool-stack" :aria-busy="busy" novalidate @submit.prevent="goNext">
+          <header class="heading">
+            <h2 ref="heading" tabindex="-1">{{ pageTitle }}</h2>
+            <p class="tool-muted">{{ pageDescription }}</p>
+          </header>
 
-          <div v-if="result.setupPath !== 'https' || result.nuvioAccountCreated" class="result-grid" :class="{ 'result-grid--single': result.setupPath === 'https' }">
-            <section v-if="result.setupPath !== 'https'">
-              <span class="result-label">{{ t.aioManifestLabel }}</span>
-              <div class="copy-row"><input :value="resultManifest" readonly /><button type="button" @click="handleCopy">{{ copySuccess ? t.copied : t.copy }}</button></div>
-            </section>
-            <section v-if="result.nuvioAccountCreated || result.aiostreamsPassword" class="credentials">
-              <span class="result-label">{{ t.yourCredentials }}</span>
-              <p>{{ t.credentialsNote }}</p>
-              <dl>
-                <template v-if="result.nuvioAccountCreated"><dt>{{ t.nuvioEmail }}</dt><dd>{{ result.email }}</dd><dt>{{ t.nuvioPasswordLabel }}</dt><dd><code>{{ result.nuvioPassword }}</code></dd></template>
-                <template v-if="result.aiostreamsPassword"><dt>{{ t.aiostreamsPasswordLabel }}</dt><dd><code>{{ result.aiostreamsPassword }}</code></dd></template>
-              </dl>
-            </section>
+          <div v-if="globalError" class="notice error" role="alert">
+            <CircleAlert :size="18" aria-hidden="true" />
+            <div>
+              <strong>{{ t.setupStopped }}</strong>
+              <p>{{ globalError }}</p>
+            </div>
+            <button type="button" class="tool-btn tool-btn--sm" @click="dismissError">
+              {{ lastErrorField ? t.checkFieldBtn : t.dismiss }}
+            </button>
           </div>
 
-          <div class="result-actions">
-            <a v-if="result.setupPath !== 'https'" :href="resultConfigureUrl" target="_blank" rel="noreferrer">{{ t.openAioSettings }} ↗</a>
-            <button type="button" @click="startOver">{{ t.startOver }}</button>
+          <template v-if="currentPage === 'account'">
+            <div class="field">
+              <label for="email">{{ t.emailLabel }}</label>
+              <input id="email" v-model="form.email" type="email" class="tool-input" :placeholder="t.emailPlaceholder"
+                autocomplete="email" required :readonly="profilesLoading" :aria-invalid="Boolean(errors.email)"
+                :aria-describedby="errors.email ? 'email-error' : undefined" @input="handleAccountInput('email')" />
+              <p v-if="errors.email" id="email-error" class="error" role="alert">{{ errors.email }}</p>
+            </div>
+            <div class="field">
+              <label for="nuvioPassword">{{ t.passwordLabel }}</label>
+              <div class="secret-field">
+                <input id="nuvioPassword" v-model="form.nuvioPassword" class="tool-input"
+                  :type="showNuvioPassword ? 'text' : 'password'" :placeholder="t.passwordPlaceholder"
+                  autocomplete="current-password" required :readonly="profilesLoading" :aria-invalid="Boolean(errors.nuvioPassword)"
+                  :aria-describedby="errors.nuvioPassword ? 'nuvio-password-error' : undefined" @input="handleAccountInput('nuvioPassword')" />
+                <button type="button" class="tool-btn" :aria-label="showNuvioPassword ? t.hideNuvioPassword : t.showNuvioPassword"
+                  @click="showNuvioPassword = !showNuvioPassword">
+                  <EyeOff v-if="showNuvioPassword" aria-hidden="true" /><Eye v-else aria-hidden="true" />
+                </button>
+              </div>
+              <p v-if="errors.nuvioPassword" id="nuvio-password-error" class="error" role="alert">{{ errors.nuvioPassword }}</p>
+            </div>
+            <p class="security tool-hint"><LockKeyhole :size="15" aria-hidden="true" />{{ t.security }}</p>
+          </template>
+
+          <template v-else-if="currentPage === 'profiles'">
+            <p v-if="profileLookupFallback" class="notice" role="status">
+              <CircleAlert :size="18" aria-hidden="true" />{{ t.profilesFallback }}
+            </p>
+            <fieldset id="profiles" class="options" tabindex="-1" :aria-label="t.profilesPageTitle"
+              :aria-invalid="Boolean(errors.profiles)" :aria-describedby="errors.profiles ? 'profile-error' : undefined">
+              <label v-for="profile in profileOptions" :key="profile.profileIndex">
+                <input v-model="form.profileIds" type="checkbox" :value="profile.profileIndex" @change="errors.profiles = ''" />
+                <span>
+                  <strong>{{ profile.name }}</strong>
+                  <span v-if="profile.usesPrimaryAddons" class="tool-hint">{{ t.profileSharesPrimary }}</span>
+                </span>
+              </label>
+            </fieldset>
+            <p v-if="errors.profiles" id="profile-error" class="error" role="alert">{{ errors.profiles }}</p>
+            <p v-if="sharedProfileSelected" class="tool-hint">{{ t.sharedNote }}</p>
+          </template>
+
+          <template v-else-if="currentPage === 'torbox'">
+            <div class="field">
+              <div class="label-row tool-group">
+                <label for="torboxApiKey">{{ t.torboxKeyLabel }}</label>
+                <a href="https://torbox.app/settings" target="_blank" rel="noopener noreferrer">
+                  {{ t.torboxHelpLink }} <ExternalLink :size="14" aria-hidden="true" />
+                </a>
+              </div>
+              <div class="secret-field">
+                <input id="torboxApiKey" v-model="form.torboxApiKey" class="tool-input" :type="showTorboxApiKey ? 'text' : 'password'"
+                  :placeholder="t.torboxKeyPlaceholder" autocomplete="off" spellcheck="false" required
+                  :aria-invalid="Boolean(errors.torboxApiKey)" :aria-describedby="errors.torboxApiKey ? 'torbox-error' : undefined"
+                  @input="errors.torboxApiKey = ''" />
+                <button type="button" class="tool-btn" :aria-label="showTorboxApiKey ? t.hideTorboxApiKey : t.showTorboxApiKey"
+                  @click="showTorboxApiKey = !showTorboxApiKey">
+                  <EyeOff v-if="showTorboxApiKey" aria-hidden="true" /><Eye v-else aria-hidden="true" />
+                </button>
+              </div>
+              <p v-if="errors.torboxApiKey" id="torbox-error" class="error" role="alert">{{ errors.torboxApiKey }}</p>
+            </div>
+            <p class="tool-hint">
+              <a href="https://torbox.app/subscription?referral=41d1ac85-ee5e-4699-9f0a-92e67cbc2fb2"
+                target="_blank" rel="noopener noreferrer sponsored">
+                {{ t.torboxRefDesc }} <ExternalLink :size="14" aria-hidden="true" />
+              </a>
+            </p>
+          </template>
+
+          <fieldset v-else-if="currentPage === 'mode'" class="options" :aria-label="t.modeLabel">
+            <label>
+              <input name="setup-mode" type="radio" value="simple" :checked="setupMode === 'simple'" @change="setSetupMode('simple')" />
+              <span><strong>{{ t.simpleMode }}</strong><span class="tool-hint">{{ t.simpleModeDesc }}</span></span>
+            </label>
+            <label>
+              <input name="setup-mode" type="radio" value="advanced" :checked="setupMode === 'advanced'" @change="setSetupMode('advanced')" />
+              <span><strong>{{ t.advancedMode }}</strong><span class="tool-hint">{{ t.advancedModeDesc }}</span></span>
+            </label>
+          </fieldset>
+
+          <template v-else-if="currentPage === 'catalog'">
+            <label class="field">
+              <span>{{ t.catalogLabel }}</span>
+              <select v-model="form.catalogMode" class="tool-input" @change="errors.customCatalogUrl = ''">
+                <option value="nuvio">{{ t.catalogNuvio }}</option>
+                <option value="cinemeta">{{ t.catalogCinemeta }}</option>
+                <option value="none">{{ t.catalogNone }}</option>
+                <option value="custom">{{ t.catalogCustom }}</option>
+              </select>
+              <span class="tool-hint">{{ t.catalogHelp }}</span>
+            </label>
+            <div v-if="form.catalogMode === 'custom'" class="field">
+              <label for="customCatalogUrl">{{ t.customCatalogLabel }}</label>
+              <input id="customCatalogUrl" v-model="form.customCatalogUrl" class="tool-input" type="url" required
+                :placeholder="t.customCatalogPlaceholder" autocomplete="url" :aria-invalid="Boolean(errors.customCatalogUrl)"
+                :aria-describedby="errors.customCatalogUrl ? 'custom-catalog-error' : undefined" @input="errors.customCatalogUrl = ''" />
+              <p v-if="errors.customCatalogUrl" id="custom-catalog-error" class="error" role="alert">{{ errors.customCatalogUrl }}</p>
+            </div>
+          </template>
+
+          <template v-else-if="currentPage === 'matching'">
+            <div class="matching">
+              <label class="field">
+                <span>{{ t.tmdbLabel }}</span>
+                <input id="tmdbApiKey" v-model="form.tmdbApiKey" type="password" class="tool-input" :placeholder="t.optional" autocomplete="off" />
+              </label>
+              <label class="field">
+                <span>{{ t.tvdbLabel }}</span>
+                <input id="tvdbApiKey" v-model="form.tvdbApiKey" type="password" class="tool-input" :placeholder="t.optional" autocomplete="off" />
+              </label>
+            </div>
+            <p class="tool-hint">{{ t.advancedDesc }}</p>
+            <div class="field">
+              <div class="label-row tool-group">
+                <label for="aiostreamsPassword">{{ t.aiostreamsPwdLabel }}</label>
+                <button type="button" class="tool-btn tool-btn--sm tool-btn--quiet" @click="generatePassword">
+                  <RotateCcw aria-hidden="true" />{{ t.regenerate }}
+                </button>
+              </div>
+              <div class="secret-field">
+                <input id="aiostreamsPassword" v-model="form.aiostreamsPassword" class="tool-input" :type="showAioPassword ? 'text' : 'password'"
+                  autocomplete="off" spellcheck="false" required :aria-invalid="Boolean(errors.aiostreamsPassword)"
+                  :aria-describedby="errors.aiostreamsPassword ? 'aiostreams-password-error' : 'aiostreams-password-help'" @input="errors.aiostreamsPassword = ''" />
+                <button type="button" class="tool-btn" :aria-label="(showAioPassword ? t.hide : t.show) + ' ' + t.aiostreamsPwdLabel"
+                  @click="showAioPassword = !showAioPassword">
+                  <EyeOff v-if="showAioPassword" aria-hidden="true" /><Eye v-else aria-hidden="true" />
+                </button>
+              </div>
+              <p v-if="errors.aiostreamsPassword" id="aiostreams-password-error" class="error" role="alert">{{ errors.aiostreamsPassword }}</p>
+              <p v-else id="aiostreams-password-help" class="tool-hint">{{ t.aiostreamsPwdHelp }}</p>
+            </div>
+          </template>
+
+          <template v-else-if="currentPage === 'penguplay'">
+            <div v-if="penguplayConnected" class="security success">
+              <ShieldCheck :size="18" aria-hidden="true" />
+              <div><strong>{{ t.penguConnected }}</strong><p class="tool-hint">{{ t.penguConnectedDesc }}</p></div>
+            </div>
+            <div v-else>
+              <p v-if="turnstileLoading" class="tool-muted" role="status">{{ t.penguChecking }}</p>
+              <div id="penguplayAuth" ref="turnstileContainer" tabindex="-1"></div>
+            </div>
+            <p v-if="errors.penguplayCreate || errors.penguplayAuth" class="error" role="alert">
+              {{ errors.penguplayCreate || errors.penguplayAuth }}
+            </p>
+            <p class="security tool-hint"><LockKeyhole :size="15" aria-hidden="true" />{{ t.privacyFree }}</p>
+          </template>
+
+          <template v-else-if="currentPage === 'review'">
+            <dl class="review">
+              <div v-for="item in reviewItems" :key="item.label">
+                <dt class="tool-hint">{{ item.label }}</dt>
+                <dd>{{ item.value }}</dd>
+                <dd v-if="item.page" class="edit">
+                  <button type="button" class="tool-btn tool-btn--quiet tool-btn--sm" :aria-label="t.edit + ': ' + item.label"
+                    @click="revisit(item.page)">{{ t.edit }}</button>
+                </dd>
+              </div>
+            </dl>
+            <p v-if="sharedProfileSelected" class="notice"><CircleAlert :size="17" aria-hidden="true" />{{ t.sharedNote }}</p>
+            <p class="security tool-hint"><LockKeyhole :size="15" aria-hidden="true" />{{ setupPath === 'https' ? t.privacyFree : t.privacyPaid }}</p>
+          </template>
+
+          <div class="actions tool-group">
+            <button class="tool-btn tool-btn--quiet" type="button" :disabled="busy" @click="goBack">
+              <ArrowLeft aria-hidden="true" />{{ t.back }}
+            </button>
+            <button type="submit" class="tool-btn tool-btn--primary" :disabled="busy || (currentPage === 'penguplay' && !penguplayCheckComplete)">
+              <LoaderCircle v-if="busy" class="spinner" aria-hidden="true" />
+              {{ profilesLoading ? t.profilesLoading : penguplayCreateBusy ? t.penguVerifying :
+                currentPage === 'review' ? (setupPath === 'https' ? t.submitFree : t.submitPaid) : t.continue }}
+              <ArrowRight v-if="!busy && currentPage !== 'review'" aria-hidden="true" />
+            </button>
           </div>
-        </div>
+        </form>
       </div>
-    </section>
+
+      <section v-else-if="currentView === 'progress'" class="tool-panel tool-stack">
+        <div class="heading">
+          <h2 ref="heading" tabindex="-1">{{ t.buildingTitle }}</h2>
+          <p role="status" class="tool-muted">{{ progressMessage }}</p>
+        </div>
+        <ol class="progress-list">
+          <li v-for="step in progressSteps" :key="step.id" class="tool-group"
+            :class="{ success: completedSteps.includes(step.id) }" :aria-current="activeStep === step.id ? 'step' : undefined">
+            <CircleCheck v-if="completedSteps.includes(step.id)" :size="18" aria-hidden="true" />
+            <LoaderCircle v-else-if="activeStep === step.id" :size="18" class="spinner" aria-hidden="true" />
+            <Circle v-else :size="18" aria-hidden="true" />
+            {{ step.label }}
+          </li>
+        </ol>
+      </section>
+
+      <section v-else-if="currentView === 'result' && result" class="tool-panel tool-stack">
+        <div class="heading">
+          <h2 ref="heading" tabindex="-1" class="tool-group"><CircleCheck class="success" :size="22" aria-hidden="true" />{{ t.readyTitle }}</h2>
+          <p v-if="lang.startsWith('nl')" class="tool-muted">
+            {{ result.email }} is {{ result.nuvioAccountCreated ? 'aangemaakt' : 'gekoppeld' }}.
+            {{ result.addons.join(' en ') }} {{ result.addons.length === 1 ? 'is' : 'zijn' }} geïnstalleerd op {{ result.installedProfiles }} profiel{{ result.installedProfiles === 1 ? '' : 'en' }}.
+          </p>
+          <p v-else class="tool-muted">
+            {{ result.email }} was {{ result.nuvioAccountCreated ? 'created' : 'connected' }}.
+            {{ result.addons.join(' and ') }} {{ result.addons.length === 1 ? 'was' : 'were' }} installed on {{ result.installedProfiles }} profile{{ result.installedProfiles === 1 ? '' : 's' }}.
+          </p>
+        </div>
+        <template v-if="result.nuvioAccountCreated || result.aiostreamsManifest || result.aiostreamsPassword">
+          <div class="heading">
+            <h3>{{ t.yourCredentials }}</h3>
+            <p class="tool-muted">{{ t.credentialsNote }}</p>
+          </div>
+          <SetupValue v-if="result.aiostreamsManifest" :label="t.aioManifestLabel" :value="result.aiostreamsManifest" />
+          <SetupValue v-if="result.nuvioAccountCreated && result.nuvioPassword" :label="t.nuvioPasswordLabel" :value="result.nuvioPassword" />
+          <SetupValue v-if="result.aiostreamsPassword" :label="t.aiostreamsPasswordLabel" :value="result.aiostreamsPassword" />
+        </template>
+        <div class="tool-group">
+          <a v-if="resultConfigureUrl" class="tool-btn tool-btn--primary" :href="resultConfigureUrl" target="_blank" rel="noopener noreferrer">
+            {{ t.openAioSettings }} <ExternalLink aria-hidden="true" />
+          </a>
+          <button class="tool-btn" type="button" @click="startOver"><RotateCcw aria-hidden="true" />{{ t.startOver }}</button>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.quickstart-shell { --qs-radius: 14px; color: var(--vp-c-text-1); }
-.quickstart-tip { display: flex; gap: 10px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--vp-c-divider); border-radius: 10px; background: var(--vp-c-bg-soft); font-size: 13px; }
-.quickstart-tip span { color: var(--vp-c-text-2); }
-.quickstart-card { overflow: hidden; border: 1px solid var(--vp-c-divider); border-radius: var(--qs-radius); background: var(--vp-c-bg); }
-.quickstart-card.is-standalone { border: 0; border-radius: 0; background: transparent; }
-.quickstart-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 15px 18px; border: 0; background: transparent; color: inherit; cursor: pointer; }
-.quickstart-toggle__identity { display: flex; align-items: center; gap: 11px; text-align: left; }
-.quickstart-toggle__identity img { width: 32px; height: 32px; }
-.quickstart-toggle__identity span { display: grid; }
-.quickstart-toggle__identity strong { font-size: 14px; }
-.quickstart-toggle__identity small { color: var(--vp-c-text-3); }
-.quickstart-toggle > svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; transition: transform .2s ease; }
-.rotated { transform: rotate(180deg); }
-.quickstart-body { padding: 22px; }
-.choice-heading { max-width: 780px; margin: 0 auto; padding: 10px 6px 22px; text-align: center; }
-.choice-heading h2 { max-width: 720px; margin: 0 auto !important; border: 0 !important; font-size: 24px !important; line-height: 1.3; }
-.choice-heading p { max-width: 660px; margin: 9px auto 0; color: var(--vp-c-text-2); font-size: 13px; line-height: 1.55; }
-.path-choice { padding-top: 4px; }
-.path-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
-.path-option { position: relative; display: flex; min-height: 235px; flex-direction: column; align-items: flex-start; padding: 19px; border: 1px solid var(--vp-c-divider); border-radius: 12px; background: var(--tool-surface-alt, var(--vp-c-bg-alt)); color: var(--vp-c-text-1); text-align: left; cursor: pointer; transition: border-color .18s, box-shadow .18s, transform .18s; }
-.path-option:hover { border-color: var(--vp-c-brand-1); box-shadow: 0 8px 24px rgb(0 0 0 / 7%); transform: translateY(-2px); }
-.path-option--recommended { border-color: color-mix(in srgb, var(--vp-c-brand-1) 45%, var(--vp-c-divider)); background: color-mix(in srgb, var(--vp-c-brand-soft) 28%, var(--vp-c-bg)); }
-.path-option__top { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; }
-.path-option__top i { color: var(--vp-c-text-3); font: 700 9px/1.2 var(--vp-font-family-mono); font-style: normal; letter-spacing: .09em; text-transform: uppercase; }
-.path-option__top em { padding: 3px 7px; border-radius: 999px; background: var(--vp-c-brand-1); color: white; font-size: 8px; font-style: normal; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
-.path-option > strong { margin-top: 17px; font-size: 17px; }
-.path-option > p { margin: 6px 0 0; color: var(--vp-c-text-2); font-size: 12px; line-height: 1.5; }
-.path-option > small { margin: 14px 0 18px; color: var(--vp-c-text-3); font-size: 10px; line-height: 1.5; }
-.path-option__action { display: flex; width: 100%; align-items: center; justify-content: space-between; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--vp-c-divider); color: var(--vp-c-brand-1); font-size: 10px; font-weight: 750; }
-.path-option__action b { font-size: 16px; font-weight: 500; }
-.quickstart-intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 30px; padding-bottom: 20px; border-bottom: 1px solid var(--vp-c-divider); }
-.quickstart-intro--simple { align-items: flex-start; }
-.eyebrow { display: block; margin-bottom: 5px; color: var(--vp-c-brand-1); font: 700 10px/1.2 var(--vp-font-family-mono); letter-spacing: .1em; text-transform: uppercase; }
-.quickstart-intro h2, .state-view h2 { margin: 0 !important; border: 0 !important; font-size: 21px !important; line-height: 1.25; }
-.quickstart-intro p, .state-view > p { margin: 6px 0 0; max-width: 550px; color: var(--vp-c-text-2); font-size: 13px; line-height: 1.55; }
-.setup-summary { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 14px; min-width: 300px; color: var(--vp-c-text-2); font-size: 11px; }
-.setup-summary > span { display: inline-flex; align-items: center; gap: 6px; }
-.summary-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--vp-c-text-3); }
-.summary-dot--brand { background: var(--vp-c-brand-1); }
-.secure-pill { width: 100%; justify-content: flex-end; color: var(--vp-c-text-3); }
-.secure-pill svg { width: 13px; fill: none; stroke: currentColor; stroke-width: 1.7; }
-.inline-alert { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 12px; border: 1px solid var(--vp-c-danger-2); border-radius: 10px; background: color-mix(in srgb, var(--vp-c-danger-1) 7%, transparent); }
-.inline-alert__mark { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: var(--vp-c-danger-1); color: white; font-weight: 800; }
-.inline-alert div { flex: 1; }
-.inline-alert strong { font-size: 12px; }
-.inline-alert p { margin: 1px 0 0; color: var(--vp-c-danger-1); font-size: 11px; }
-.inline-alert button { border: 0; background: transparent; color: var(--vp-c-danger-1); font-weight: 700; cursor: pointer; }
-.wizard-form { max-width: 680px; margin: 0 auto; padding-top: 18px; }
-.wizard-meta { display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--vp-c-text-3); font-size: 10px; font-weight: 700; }
-.wizard-progress { height: 3px; margin-top: 9px; overflow: hidden; border-radius: 999px; background: var(--vp-c-divider); }
-.wizard-progress i { display: block; height: 100%; border-radius: inherit; background: var(--vp-c-brand-1); transition: width .2s ease; }
-.wizard-page { min-height: 360px; margin-top: 16px; padding: 22px; border: 1px solid var(--vp-c-divider); border-radius: 12px; background: var(--tool-surface-alt, var(--vp-c-bg-alt)); }
-.wizard-page__heading { padding-bottom: 16px; border-bottom: 1px solid var(--vp-c-divider); }
-.wizard-page__heading h3 { margin: 0 !important; font-size: 18px !important; line-height: 1.3; }
-.wizard-page__heading p { max-width: 540px; margin: 5px 0 0; color: var(--vp-c-text-2); font-size: 12px; line-height: 1.5; }
-.wizard-page__content { display: grid; gap: 15px; max-width: 560px; margin: 18px auto 0; }
-.page-note { margin: 0; padding: 11px 12px; border-radius: 8px; background: var(--vp-c-bg-soft); color: var(--vp-c-text-2); font-size: 10px; line-height: 1.5; }
-.page-note--private { color: var(--vp-c-text-3); }
-.mode-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding: 5px; border: 1px solid var(--vp-c-divider); border-radius: 11px; background: var(--vp-c-bg-soft); }
-.mode-picker button { display: grid; gap: 2px; padding: 9px 12px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--vp-c-text-2); text-align: left; cursor: pointer; }
-.mode-picker button:hover { color: var(--vp-c-text-1); }
-.mode-picker button.active { border-color: var(--vp-c-divider); background: var(--vp-c-bg); color: var(--vp-c-text-1); box-shadow: 0 1px 3px rgb(0 0 0 / 5%); }
-.mode-picker span { font-size: 11px; font-weight: 700; }
-.mode-picker small { color: var(--vp-c-text-3); font-size: 9px; }
-.profile-picker { display: grid; gap: 8px; }
-.profile-picker label { display: flex; align-items: center; gap: 11px; padding: 11px 12px; border: 1px solid var(--vp-c-divider); border-radius: 9px; background: var(--vp-c-bg); cursor: pointer; }
-.profile-picker label.active { border-color: color-mix(in srgb, var(--vp-c-brand-1) 55%, var(--vp-c-divider)); background: color-mix(in srgb, var(--vp-c-brand-soft) 28%, var(--vp-c-bg)); }
-.profile-picker input { width: 16px; height: 16px; margin: 0; accent-color: var(--vp-c-brand-1); }
-.profile-picker span { display: grid; gap: 2px; }
-.profile-picker strong { color: var(--vp-c-text-1); font-size: 11px; }
-.profile-picker small { color: var(--vp-c-text-3); font-size: 9px; }
-.profile-picker-error { color: var(--vp-c-danger-1); font-size: 10px; }
-.field { display: grid; gap: 6px; margin: 0; }
-.field > span:first-child, .field-label-row { color: var(--vp-c-text-2); font-size: 11px; font-weight: 650; }
-.field input, .field select { box-sizing: border-box; width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid var(--vp-c-divider); border-radius: 8px; outline: none; background: var(--vp-c-bg); color: var(--vp-c-text-1); font: 13px var(--vp-font-family-base); transition: border-color .15s, box-shadow .15s; }
-.field input:focus, .field select:focus { border-color: var(--vp-c-brand-1); box-shadow: 0 0 0 3px var(--vp-c-brand-soft); }
-.field input::placeholder { color: var(--vp-c-text-3); }
-.field.has-error input { border-color: var(--vp-c-danger-1); }
-.field small { color: var(--vp-c-danger-1); font-size: 10px; }
-.field em { color: var(--vp-c-text-3); font-size: 10px; font-style: normal; }
-.field i { color: var(--vp-c-text-3); font-weight: 400; font-style: normal; }
-.field-label-row { display: flex; justify-content: space-between; gap: 10px; }
-.field-label-row a { color: var(--vp-c-brand-1); font-weight: 500; text-decoration: none; }
-.input-action { position: relative; display: block; }
-.input-action input { padding-right: 44px; }
-.input-action button { position: absolute; top: 5px; right: 5px; height: 32px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--vp-c-text-3); font-size: 10px; font-weight: 700; cursor: pointer; }
-.input-action button:hover { background: var(--vp-c-bg-alt); color: var(--vp-c-text-1); }
-.input-action svg { width: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; }
-.input-action--text input { padding-right: 88px; font-family: var(--vp-font-family-mono); font-size: 11px; }
-.torbox-referral { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding-top: 11px; border-top: 1px solid var(--vp-c-divider); color: inherit; text-decoration: none !important; }
-.torbox-referral > span:first-child { display: grid; }
-.torbox-referral strong { font-size: 11px; }
-.torbox-referral small { color: var(--vp-c-text-3); font-size: 9px; }
-.torbox-referral > span:last-child { color: var(--vp-c-brand-1); font-size: 10px; font-weight: 700; white-space: nowrap; }
-.human-check-card { display: grid; gap: 16px; padding: 18px; border: 1px solid var(--vp-c-divider); border-radius: 10px; background: var(--vp-c-bg); }
-.human-check-card.is-connected { border-color: color-mix(in srgb, var(--vp-c-brand-1) 45%, var(--vp-c-divider)); }
-.human-check-card__identity { display: flex; align-items: center; gap: 12px; }
-.human-check-card__identity > span:last-child { display: grid; gap: 3px; }
-.human-check-card__identity strong { color: var(--vp-c-text-1); font-size: 12px; }
-.human-check-card__identity small { color: var(--vp-c-text-3); font-size: 10px; line-height: 1.45; }
-.human-check-mark { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border: 1px solid var(--vp-c-divider); border-radius: 9px; background: var(--vp-c-bg-soft); color: var(--vp-c-brand-1); }
-.human-check-mark svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
-.turnstile-slot { display: grid; min-height: 65px; place-items: center; overflow: hidden; }
-.turnstile-slot > div { width: 100%; }
-.turnstile-slot > span { color: var(--vp-c-text-3); font-size: 10px; }
-.human-check-error { display: block; margin-top: -5px; color: var(--vp-c-danger-1); font-size: 10px; line-height: 1.45; }
-.matching-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.review-list { display: grid; overflow: hidden; border: 1px solid var(--vp-c-divider); border-radius: 10px; background: var(--vp-c-bg); }
-.review-list > div { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 12px; border-bottom: 1px solid var(--vp-c-divider); }
-.review-list > div:last-child { border-bottom: 0; }
-.review-list > div > span { display: grid; min-width: 0; gap: 2px; }
-.review-list small { color: var(--vp-c-text-3); font-size: 9px; }
-.review-list strong { overflow: hidden; color: var(--vp-c-text-1); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.review-list button { flex: 0 0 auto; padding: 0; border: 0; background: transparent; color: var(--vp-c-brand-1); font-size: 10px; font-weight: 700; cursor: pointer; }
-.wizard-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
-.secondary-action { display: inline-flex; min-height: 42px; align-items: center; justify-content: center; padding: 0 17px; border: 1px solid var(--vp-c-divider); border-radius: 8px; background: transparent; color: var(--vp-c-text-1); font-size: 12px; font-weight: 700; cursor: pointer; }
-.secondary-action:hover { border-color: var(--vp-c-text-3); background: var(--vp-c-bg-soft); }
-.primary-action { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 42px; padding: 0 17px; border: 0; border-radius: 8px; background: var(--vp-c-brand-1); color: white; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; }
-.primary-action:hover { background: var(--vp-c-brand-2); }
-.primary-action:disabled { opacity: .6; cursor: wait; }
-.primary-action svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
-.state-view { max-width: 760px; margin: 0 auto; padding: 54px 20px; }
-.state-heading { display: flex; align-items: center; gap: 17px; }
-.state-heading p { margin: 4px 0 0; color: var(--vp-c-text-2); font-size: 12px; }
-.loader { width: 38px; height: 38px; border: 2px solid var(--vp-c-divider); border-top-color: var(--vp-c-brand-1); border-radius: 50%; animation: spin .8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.step-track { display: grid; grid-template-columns: repeat(5, 1fr); padding: 0; margin: 38px 0 0; list-style: none; }
-.step-track li { position: relative; display: grid; justify-items: center; gap: 9px; color: var(--vp-c-text-3); font-size: 10px; text-align: center; }
-.step-track li:not(:last-child)::after { content: ''; position: absolute; top: 5px; left: calc(50% + 8px); width: calc(100% - 16px); height: 1px; background: var(--vp-c-divider); }
-.step-track i { z-index: 1; width: 11px; height: 11px; border: 2px solid var(--vp-c-divider); border-radius: 50%; background: var(--vp-c-bg); }
-.step-track li.active { color: var(--vp-c-text-1); font-weight: 700; }
-.step-track li.active i { border-color: var(--vp-c-brand-1); }
-.step-track li.done i { border-color: var(--vp-c-brand-1); background: var(--vp-c-brand-1); }
-.result-view { text-align: center; }
-.success-icon { display: grid; place-items: center; width: 42px; height: 42px; margin: 0 auto 13px; border-radius: 50%; background: var(--vp-c-brand-soft); color: var(--vp-c-brand-1); }
-.success-icon svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 2.3; }
-.result-view > p { margin: 7px auto 25px; }
-.result-grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 12px; text-align: left; }
-.result-grid--single { grid-template-columns: 1fr; }
-.result-grid section { padding: 14px; border: 1px solid var(--vp-c-divider); border-radius: 10px; background: var(--tool-surface-alt, var(--vp-c-bg-alt)); }
-.result-label { display: block; margin-bottom: 8px; color: var(--vp-c-text-2); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
-.copy-row { display: flex; overflow: hidden; border: 1px solid var(--vp-c-divider); border-radius: 7px; background: var(--vp-c-bg); }
-.copy-row input { flex: 1; min-width: 0; padding: 9px; border: 0; outline: 0; background: transparent; color: var(--vp-c-text-2); font: 10px var(--vp-font-family-mono); }
-.copy-row button { border: 0; background: var(--vp-c-brand-1); color: white; padding: 0 12px; font-size: 10px; font-weight: 700; cursor: pointer; }
-.credentials > p { margin: -4px 0 8px; color: var(--vp-c-text-3); font-size: 9px; }
-.credentials dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 0; font-size: 10px; }
-.credentials dt { color: var(--vp-c-text-3); }
-.credentials dd { min-width: 0; margin: 0; overflow-wrap: anywhere; text-align: right; }
-.credentials code { color: var(--vp-c-text-1); font-size: 9px; }
-.result-actions { display: flex; justify-content: center; gap: 9px; margin-top: 16px; }
-.result-actions a, .result-actions button { min-height: 38px; padding: 0 14px; border-radius: 7px; font-size: 11px; font-weight: 700; cursor: pointer; }
-.result-actions a { display: inline-flex; align-items: center; border: 1px solid var(--vp-c-brand-1); background: var(--vp-c-brand-1); color: white; text-decoration: none; }
-.result-actions button { border: 1px solid var(--vp-c-divider); background: transparent; color: var(--vp-c-text-1); }
-button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 2px; }
-@media (max-width: 760px) {
-  .quickstart-body { padding: 17px; }
-  .quickstart-intro { align-items: flex-start; }
-  .setup-summary { min-width: 0; }
-  .path-grid, .result-grid { grid-template-columns: 1fr; }
-  .matching-fields { grid-template-columns: 1fr; }
+.quickstart {
+  container: quickstart / inline-size;
+  scroll-margin-block-start: 16px;
 }
-@media (max-width: 560px) {
-  .quickstart-intro { display: block; }
-  .setup-summary { justify-content: flex-start; margin-top: 13px; }
-  .secure-pill { width: auto; justify-content: flex-start; }
-  .wizard-page { min-height: 0; padding: 17px; }
-  .wizard-footer { display: grid; grid-template-columns: 1fr; }
-  .wizard-footer .primary-action { width: auto; }
-  .primary-action { width: 100%; }
-  .step-track { grid-template-columns: 1fr; gap: 13px; margin-top: 28px; }
-  .step-track li { grid-template-columns: 13px 1fr; justify-items: start; text-align: left; }
-  .step-track li:not(:last-child)::after { top: 12px; bottom: -14px; left: 5px; width: 1px; height: auto; }
-  .result-actions { flex-direction: column; }
-  .result-actions a { justify-content: center; }
-  .quickstart-tip { flex-direction: column; gap: 2px; }
+.quickstart:has(.quickstart-toggle) { margin-block: 20px; }
+.quickstart-toggle {
+  width: 100%;
+  min-height: 44px;
+  padding-block: 8px;
+  border-block: 1px solid var(--color-fd-border);
+  text-align: start;
+  font-weight: 600;
+}
+.quickstart-toggle > :first-child { color: var(--color-fd-primary); }
+.quickstart-toggle > :last-child { margin-inline-start: auto; }
+.quickstart-toggle[aria-expanded="true"] { margin-bottom: 16px; }
+.quickstart-toggle[aria-expanded="true"] > :last-child { transform: rotate(180deg); }
+.quickstart strong { font-weight: 600; }
+.quickstart :is(ol, dl, dd) { padding: 0; margin: 0; list-style: none; }
+.quickstart svg { flex: none; }
+.quickstart h2:focus { outline: none; }
+
+.sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.source { display: flex; flex-direction: column; gap: 16px; text-align: start; transition: border-color .15s; }
+.source:hover { border-color: var(--color-fd-primary); }
+.source > :first-child { gap: 12px; }
+.source > :first-child strong { font-size: 16px; line-height: 1.35; flex: 1 1 130px; }
+.source-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  border: 1px solid var(--color-fd-border);
+  background: var(--color-fd-muted);
+}
+.source:hover .source-icon { background: var(--color-fd-accent); color: var(--color-fd-primary); }
+.source-footer { min-height: 25px; width: 100%; margin-top: auto; font-size: 13px; font-weight: 500; }
+.source-footer svg { margin-inline-start: auto; color: var(--color-fd-primary); }
+.recommended {
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--color-fd-primary);
+  background: var(--color-fd-accent);
+}
+
+.wizard { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
+.step-heading, .label-row, .actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.step-nav ol { display: none; }
+.step-track { display: flex; gap: 5px; margin-block-start: 10px; }
+.step-track span { flex: 1; background: var(--color-fd-secondary); height: 4px; border-radius: 8px; }
+.step-track .filled { background: var(--color-fd-primary); }
+.heading, .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.field > label, .field > span:not(.tool-hint), .label-row > label { font-weight: 500; }
+.quickstart a:not(.tool-btn) { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; }
+.secret-field { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 8px; }
+.secret-field button { padding: 0; }
+.security, .notice { display: flex; align-items: flex-start; gap: 8px; }
+.security svg, .notice svg { margin-block-start: 2px; }
+.notice {
+  font-size: 13px;
+  color: var(--tool-warning);
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  padding: 12px;
+}
+.notice > div { flex: 1 1 140px; min-width: 0; }
+.notice:has(button) { flex-wrap: wrap; }
+.error { color: var(--tool-danger); font-size: 13px; }
+.success { color: var(--tool-success); }
+.options { display: grid; gap: 8px; }
+.options label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.options label:hover { border-color: var(--color-fd-primary); }
+.options label:has(input:checked) { background: var(--color-fd-accent); border-color: color-mix(in srgb, var(--color-fd-primary) 38%, transparent); }
+.options input { flex: none; width: 16px; height: 16px; }
+.options .tool-hint { display: block; margin-top: 2px; }
+.matching { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.review > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; padding-block: 10px; }
+.review > div + div { border-top: 1px solid var(--color-fd-border); }
+.review dd { grid-column: 1; font-weight: 500; }
+.review .edit { grid-area: 1 / 2 / 3; }
+.actions { border-top: 1px solid var(--color-fd-border); padding-top: 16px; }
+.progress-list { display: grid; gap: 12px; color: var(--color-fd-muted-foreground); }
+.progress-list li[aria-current] { color: var(--color-fd-primary); font-weight: 500; }
+@media (prefers-reduced-motion: no-preference) {
+  .spinner { animation: quickspin 1s linear infinite; }
+}
+@keyframes quickspin { to { transform: rotate(360deg); } }
+
+@container quickstart (min-width: 740px) {
+  .wizard { grid-template-columns: minmax(190px, 24%) minmax(0, 1fr); gap: 32px; }
+  .step-nav { border-inline-end: 1px solid var(--color-fd-border); padding-inline-end: 16px; }
+  .step-heading { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .step-track { display: none; }
+  .step-nav ol { margin-top: 16px; display: grid; gap: 4px; }
+  .step-nav button {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    padding-block: 7px;
+    text-align: start;
+    color: var(--color-fd-muted-foreground);
+  }
+  .step-nav button:disabled { opacity: 1; cursor: default; }
+  .step-nav button span:first-child {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    font-size: 13px;
+    background: var(--color-fd-secondary);
+  }
+  .step-nav button svg { color: var(--tool-success); }
+  .step-nav button[aria-current], .step-nav button:enabled:hover { color: var(--color-fd-primary); font-weight: 500; }
+  .step-nav button[aria-current] span:first-child { color: white; background: var(--tool-action); }
+}
+@container quickstart (max-width: 530px) {
+  .sources, .matching { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .source { gap: 12px; }
+}
+@container quickstart (max-width: 395px) {
+  .actions { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .actions .tool-btn { padding-inline: 8px; }
+  .wizard { gap: 16px; }
 }
 </style>

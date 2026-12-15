@@ -48,6 +48,7 @@ export interface BadgeMatchResult {
 export interface PatternTestResult {
   matches: boolean
   match: string
+  offset?: number
   error: string
 }
 
@@ -339,7 +340,7 @@ export function validateBadgeDocument(badges: EditorBadge[], groups: BadgeGroup[
       issues.push({ badgeIndex, badgeId, field: 'name', message: 'Current clients may discard filters without a display name.', severity: 'warning' })
     }
     if (!badge.pattern.trim()) {
-      issues.push({ badgeIndex, badgeId, field: 'pattern', message: 'A regex pattern is required.', severity: badge.isEnabled ? 'error' : 'warning' })
+      issues.push({ badgeIndex, badgeId, field: 'pattern', message: 'Add a keyword or regular expression.', severity: badge.isEnabled ? 'error' : 'warning' })
     }
     if (!badgeId) {
       issues.push({ badgeIndex, badgeId, field: 'id', message: 'Add an ID for reliable editing and sharing.', severity: 'warning' })
@@ -352,14 +353,17 @@ export function validateBadgeDocument(badges: EditorBadge[], groups: BadgeGroup[
       issues.push({ badgeIndex, badgeId, field: 'groupId', message: 'This group is not defined in the group library.', severity: 'warning' })
     }
 
-    const patternResult = testBadgePattern(badge.pattern, '')
-    if (badge.pattern.trim() && patternResult.error) {
-      const previewOnly = patternResult.error.includes('cannot be previewed in a browser')
+    // Syntax only: executing even an imported pattern belongs in the worker.
+    try {
+      if (badge.pattern.trim()) compileBadgePattern(badge.pattern)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Invalid regular expression.'
+      const previewOnly = message.includes('cannot be previewed in a browser')
       issues.push({
         badgeIndex,
         badgeId,
         field: 'pattern',
-        message: patternResult.error,
+        message: message.length > 220 ? 'Invalid pattern: ' + message.slice(-180) : message,
         severity: !badge.isEnabled || previewOnly ? 'warning' : 'error'
       })
     }
@@ -374,7 +378,7 @@ export function validateBadgeDocument(badges: EditorBadge[], groups: BadgeGroup[
       }
     }
 
-    if (badge.tagStyle.trim() && badge.tagStyle.trim().toLowerCase() !== 'filled') {
+    if (badge.tagStyle.trim() && !['filled', 'none'].includes(badge.tagStyle.trim().toLowerCase())) {
       issues.push({ badgeIndex, badgeId, field: 'tagStyle', message: 'Current apps only apply a fill when this is “filled”.', severity: 'warning' })
     }
 

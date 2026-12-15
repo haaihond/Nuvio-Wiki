@@ -1,8 +1,9 @@
 import { defineConfig, type DefaultTheme } from 'vitepress'
 import { generateSidebar } from 'vitepress-sidebar'
+import tailwindcss from '@tailwindcss/vite'
+import { wrapNotebook } from './theme/coolify/prerender'
 import {
   englishLocale,
-  localeLink,
   localeRoot,
   wikiLocales,
   type WikiLocale
@@ -15,63 +16,6 @@ import { siteRoutes } from './routes.mts'
 const base = process.env.VITEPRESS_BASE || '/'
 
 validateSiteRoutes()
-
-function buildNav(locale: WikiLocale): DefaultTheme.NavItem[] {
-  const labels = locale.labels
-  const nav: DefaultTheme.NavItem[] = [
-    { text: labels.getStarted, link: localeLink(locale, siteRoutes.quickStart) },
-    {
-      text: labels.configure,
-      items: [
-        { text: labels.addons, link: localeLink(locale, siteRoutes.addons) },
-        { text: labels.settings, link: localeLink(locale, siteRoutes.settings) },
-        { text: labels.player, link: localeLink(locale, siteRoutes.player) },
-        { text: labels.integrations, link: localeLink(locale, siteRoutes.integrations) },
-        { text: labels.debrid, link: localeLink(locale, siteRoutes.debrid) },
-        ...(locale.key === 'root' ? [{ text: 'Usenet', link: siteRoutes.usenet }] : []),
-        { text: labels.metadataTracking, link: localeLink(locale, siteRoutes.metadataTracking) }
-      ]
-    },
-    {
-      text: labels.help,
-      items: [
-        ...(locale.key === 'root'
-          ? [{ text: 'Setup Doctor', link: siteRoutes.setupDoctor }]
-          : []),
-        { text: labels.troubleshooting, link: localeLink(locale, siteRoutes.troubleshooting) },
-        { text: labels.faq, link: localeLink(locale, siteRoutes.faq) },
-        { text: labels.features, link: localeLink(locale, siteRoutes.features) }
-      ]
-    }
-  ]
-
-  if (locale.key === 'root') {
-    nav.push({
-      text: 'Resources',
-      items: [
-        { text: 'Tools', link: siteRoutes.tools },
-        { text: 'Configuration profiles', link: siteRoutes.configurationProfiles },
-        { text: 'Service status', link: siteRoutes.status },
-        { text: 'Official links', link: siteRoutes.officialLinks }
-      ]
-    })
-  }
-
-  if (wikiLocales.length === 1) {
-    nav.push({
-      text: englishLocale.label,
-      items: [
-        { text: 'English (default)', link: '/' },
-        {
-          text: 'Help translate',
-          link: 'https://github.com/haaihond/Nuvio-Wiki/blob/main/TRANSLATING.md'
-        }
-      ]
-    })
-  }
-
-  return nav
-}
 
 function cleanSidebarLinks(items: any[] | undefined) {
   if (!items) return
@@ -197,7 +141,6 @@ const locales = {
           ? {}
           : {
               themeConfig: {
-                nav: buildNav(locale),
                 sidebar: buildSidebar(locale),
                 ...locale.themeConfig
               }
@@ -222,85 +165,29 @@ export default defineConfig({
     hostname: 'https://nuvio.wiki'
   },
   cleanUrls: true,
+  // Notebook's top bar is followed by a sticky outline on narrow screens.
+  scrollOffset: 112,
+  transformHtml: wrapNotebook,
   lastUpdated: true,
   locales,
   buildEnd: async (siteConfig) => {
     await writeLegacyRedirects(siteConfig.outDir, base)
   },
   head: [
-    ['link', { rel: 'icon', type: 'image/png', href: `${base}logo.png` }],
-    ['meta', { name: 'theme-color', content: '#0877f9' }],
+    // Tab backgrounds belong to the browser, not the wiki's theme switch.
+    ['link', { rel: 'icon', type: 'image/png', href: `${base}logo-contrast.png` }],
+    ['meta', { name: 'theme-color', content: '#6b16ed' }],
     ['meta', { property: 'og:title', content: 'Nuvio Wiki' }],
     ['meta', { property: 'og:description', content: 'Community-maintained guides for installing, configuring, and using Nuvio.' }],
     ['meta', { property: 'og:type', content: 'website' }]
   ],
 
   themeConfig: {
-    i18nRouting: false,
-    langMenuLabel: 'Change language',
-    logo: {
-      light: '/logo.png',
-      dark: '/logo.png',
-      alt: 'Nuvio Wiki'
-    },
-    siteTitle: 'Nuvio Wiki',
-
-    nav: buildNav(englishLocale),
-
+    sidebar: buildSidebar(englishLocale),
     search: {
       provider: 'local',
       options: {
-        detailedView: true,
-        translations: {
-          button: {
-            buttonText: 'Search the wiki',
-            buttonAriaLabel: 'Search the wiki'
-          },
-          modal: {
-            displayDetails: 'Display detailed list',
-            resetButtonTitle: 'Reset search',
-            backButtonTitle: 'Close search',
-            noResultsText: 'No pages found for',
-            footer: {
-              selectText: 'to select',
-              selectKeyAriaLabel: 'enter',
-              navigateText: 'to navigate',
-              navigateUpKeyAriaLabel: 'up arrow',
-              navigateDownKeyAriaLabel: 'down arrow',
-              closeText: 'to close',
-              closeKeyAriaLabel: 'escape'
-            }
-          }
-        }
-      }
-    },
-
-    sidebar: buildSidebar(englishLocale),
-
-    socialLinks: [
-      { icon: 'discord', link: 'https://discord.gg/nuvio' },
-      { icon: 'github', link: 'https://github.com/haaihond/Nuvio-Wiki' }
-    ],
-
-    editLink: {
-      pattern: 'https://github.com/haaihond/Nuvio-Wiki/edit/main/docs/:path',
-      text: 'Edit this page on GitHub'
-    },
-
-    outline: {
-      level: [2, 3],
-      label: 'On this page'
-    },
-
-    docFooter: {
-      prev: 'Previous page',
-      next: 'Next page'
-    },
-
-    lastUpdated: {
-      text: 'Updated',
-      formatOptions: {
-        dateStyle: 'medium'
+        miniSearch: { options: { storeFields: ['title', 'titles', 'text'] } }
       }
     }
   },
@@ -311,7 +198,8 @@ export default defineConfig({
       level: [2, 3]
     },
     config(md) {
-      mermaidDiagrams(md, { base })
+      // Vite resolves these public images and adds the configured base itself.
+      mermaidDiagrams(md)
       platformBadges(md)
     },
     theme: {
@@ -321,6 +209,31 @@ export default defineConfig({
   },
 
   vite: {
+    plugins: [
+      tailwindcss(),
+      {
+        // Match the production Nginx route in deploy/nginx/wiki-api.location.conf.
+        // Otherwise opening a link created by the local profile editor lands on
+        // a VitePress 404 instead of the shared-setup receiver.
+        name: 'nuvio:shared-setup-links',
+        configureServer(server) {
+          const prefix = base + 'setup/'
+          server.middlewares.use((request, response, next) => {
+            const path = request.url?.split('?')[0]
+            if (!path?.startsWith(prefix) || !['GET', 'HEAD'].includes(request.method ?? '')) return next()
+            const code = path.slice(prefix.length).replace(/\/$/, '')
+            if (!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/i.test(code)) return next()
+            response.writeHead(302, {
+              Location: prefix + '?code=' + code,
+              'Cache-Control': 'no-store',
+              'Referrer-Policy': 'no-referrer',
+              'X-Robots-Tag': 'noindex, nofollow'
+            })
+            response.end()
+          })
+        }
+      }
+    ],
     server: {
       proxy: {
         '/api/aiostreams': {
@@ -332,10 +245,10 @@ export default defineConfig({
           target: 'http://localhost:3001',
           changeOrigin: true
         },
-        '/api/trakt': {
-          target: 'http://localhost:3001',
-          changeOrigin: true
-        },
+        // The backend builds callback URLs from Host. Keep them on the
+        // exact origin that initiated the popup; never relax postMessage checks.
+        '/api/trakt': { target: 'http://localhost:3001', changeOrigin: false },
+        '/api/simkl': { target: 'http://localhost:3001', changeOrigin: false },
         '/api/penguplay': {
           target: 'http://localhost:3001',
           changeOrigin: true
@@ -366,6 +279,10 @@ export default defineConfig({
       target: 'esnext'
     },
     optimizeDeps: {
+      // Avoid invalidating an open editor when a lazy tool or search loads
+      // its dependencies for the first time on the development server.
+      entries: ['.vitepress/theme/coolify/Notebook.tsx'],
+      include: ['@lucide/vue', 'fflate', 'minisearch', 'react', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
       esbuildOptions: {
         target: 'esnext'
       }
@@ -374,6 +291,13 @@ export default defineConfig({
       target: 'esnext',
       chunkSizeWarningLimit: 3000,
       rollupOptions: {
+        onwarn(warning, warn) {
+          // Fumadocs also supports React server components. VitePress builds
+          // an ordinary browser bundle, where this directive has no effect.
+          if (warning.code === 'MODULE_LEVEL_DIRECTIVE' && warning.id?.includes('/node_modules/')
+            && warning.message.includes('"use client"')) return
+          warn(warning)
+        },
         output: {
           manualChunks(id) {
             if (id.includes('P2PGenerator')) return 'p2p-generator'
