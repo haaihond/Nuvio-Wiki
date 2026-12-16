@@ -1,0 +1,3 @@
+# Credential checks run from the CI checkout, never from a deployed release.
+server/admin-credentials*.test.js export-ignore
+server/fixtures/admin-offline.mjs export-ignore

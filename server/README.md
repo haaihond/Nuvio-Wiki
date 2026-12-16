@@ -6,6 +6,10 @@ The server uses Gemini File Search by default. File Search keeps the wiki index
 without a token-hour storage charge and retrieves only relevant documentation
 for each question.
 
+Without a Gemini API key the server still starts, `/api/ai/health` reports
+`configured: false`, and chat returns HTTP 503. Set the key in the server
+environment or the [private admin dashboard](#managing-integration-keys).
+
 Create or check the index manually:
 
 ```bash
@@ -54,8 +58,8 @@ credentials on their own device.
 
 ## Sync Bridge OAuth
 
-Trakt and Simkl use confidential OAuth clients. Keep both client secrets only in
-the server environment:
+Trakt and Simkl use confidential OAuth clients. Keep both client secrets server-side,
+in the environment or the private admin dashboard:
 
 ```env
 TRAKT_CLIENT_ID=your-trakt-client-id
@@ -244,6 +248,70 @@ templates and a keyed anonymous digest, never raw IP addresses, user agents, or
 query strings. In production, keep the secret in a root-readable environment
 file outside this repository, serve the site over HTTPS, and include the admin
 proxy location described below.
+
+### Managing integration keys
+
+Open the dashboard on the same origin as the API, over HTTPS (or localhost
+during development). Use a strong generated dashboard secret as above.
+The server accepts **only** these integration fields:
+
+| Integration | Fields |
+|---|---|
+| Gemini | `GEMINI_API_KEY` |
+| TMDB | `TMDB_API_KEY` (v3 API key) |
+| Trakt | `TRAKT_CLIENT_ID`, `TRAKT_CLIENT_SECRET` |
+| Simkl | `SIMKL_CLIENT_ID`, `SIMKL_CLIENT_SECRET` |
+| PenguPlay | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `PENGUPLAY_CREATION_KEY` |
+| Remapper | `REMAPPER_API_KEY` (read key only) |
+
+A nonblank value loaded from the process environment or `.env` always wins
+and cannot be changed through the UI. Clear any sample placeholders and
+restart the backend after editing the environment. The dashboard never
+writes to `.env`. Removing an environment override reveals any previously
+saved fallback, so remove unwanted dashboard values before adding overrides.
+The dashboard cannot change the admin secret, origins, resolver URL,
+`REMAPPER_ENABLED`, or any other server settings.
+
+Dashboard changes take effect for new requests in this single-process
+backend without a restart; in-flight work may finish using the old settings.
+An integration marked configured has the necessary settings, **not** a
+verified connection or quota. Save does not contact providers. Only public
+OAuth client IDs and the Turnstile site key are sent to browsers through
+their normal flows. The admin API returns sources (`environment`, `stored`,
+`missing`), the encryption source and an opaque edit revision, not the values. A stale edit or a
+Gemini change during a knowledge rebuild requires retrying after refresh.
+
+**Persistence and recovery.** Dashboard values are stored together as an
+authenticated AES-256-GCM record in `ADMIN_DATA_DB_FILE`, never as plaintext
+SQLite fields. Place that database outside the served tree in a persistent
+directory private to the service account. Back it up with a SQLite-aware
+tool and keep your key material separately. Do not log request bodies at
+the reverse proxy or in monitoring tools.
+
+Before saving the first credential, preferably set a separate server-only
+`ADMIN_CREDENTIALS_KEY` (32 random bytes, unpadded base64url):
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+With this key configured, you can rotate the strong dashboard secret and
+restart without losing access to saved credentials. Otherwise the server
+derives its encryption key from the generated dashboard secret using HKDF.
+A weak unlock phrase cannot be used to store or load credentials.
+
+To change the encryption material, retain your provider credentials in a
+password manager, remove all saved entries using the old configuration,
+then change the server settings, restart and re-enter them. If decryption
+fails, the original record remains untouched and writes are disabled.
+Restore the previous encryption material and restart. Environment-provided
+provider keys still work. Do not delete the database: it also holds feedback
+and metrics.
+
+Run maintenance commands with the same environment, database and service
+identity as the backend. A newly saved or changed Gemini key starts a fresh
+knowledge generation on next use; the old project's remote resources are
+not deleted by the key change. Retire them separately if no longer needed.
 
 ## Production Deployment (Nginx Reverse Proxy)
 

@@ -15,6 +15,7 @@
  */
 
 import 'dotenv/config';
+import { readGeminiCredential } from './admin-credentials.js';
 import { GoogleGenAI } from '@google/genai';
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'fs';
 import { join, extname } from 'path';
@@ -85,9 +86,11 @@ function buildWikiContent(files) {
  * and writes the result to cache.json.
  *
  * @param {number} [ttlSeconds=172800] - Cache TTL in seconds (default 48h).
+ * @param {{apiKey: string, credentialId: string|null}} [credential]
  * @returns {Promise<string>} The new cache name (e.g. "cachedContents/...").
  */
-export async function buildAndSaveCache(ttlSeconds = DEFAULT_TTL_SECONDS) {
+export async function buildAndSaveCache(ttlSeconds = DEFAULT_TTL_SECONDS, credential = readGeminiCredential()) {
+  if (!credential.apiKey) throw new Error('Gemini is not configured.');
   console.log('📚  Collecting wiki markdown files...');
   const files = collectMarkdownFiles(DOCS_DIR);
   console.log(`   Found ${files.length} markdown files\n`);
@@ -108,11 +111,7 @@ export async function buildAndSaveCache(ttlSeconds = DEFAULT_TTL_SECONDS) {
 
   console.log(`\n🔄  Creating context cache (TTL: ${ttlSeconds}s = ${(ttlSeconds / 3600).toFixed(1)}h)...`);
 
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY is not set.');
-  }
-
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const ai = new GoogleGenAI({ apiKey: credential.apiKey });
 
   const systemInstruction = `You are the Nuvio Wiki Assistant, a helpful AI that answers questions exclusively about Nuvio based on the wiki documentation provided below.
 
@@ -143,6 +142,7 @@ Rules:
   });
 
   const cacheData = {
+    credentialId: credential.credentialId,
     name: cache.name,
     displayName: cache.displayName || 'nuvio-wiki-content',
     model: GEMINI_MODEL,
@@ -167,8 +167,9 @@ Rules:
 // ── CLI entry point ─────────────────────────────────────────────────────
 
 async function main() {
-  if (!process.env.GEMINI_API_KEY) {
-    console.error('❌  GEMINI_API_KEY is not set. Copy .env.example to .env and add your key.');
+  const credential = readGeminiCredential();
+  if (!credential.apiKey) {
+    console.error('❌  Configure Gemini in the environment or admin dashboard first.');
     process.exit(1);
   }
 
@@ -179,9 +180,9 @@ async function main() {
     : DEFAULT_TTL_SECONDS;
 
   try {
-    await buildAndSaveCache(ttlSeconds);
+    await buildAndSaveCache(ttlSeconds, credential);
   } catch (err) {
-    console.error('\n❌  Failed to create cache:', err.message);
+    console.error('\n❌  Failed to create cache. Check the Gemini configuration and service logs.');
     if (err.message?.includes('too few tokens')) {
       console.error('   The content has too few tokens. Minimum is 4,096 tokens.');
     }

@@ -13,6 +13,7 @@
  */
 
 import 'dotenv/config';
+import { readGeminiCredential } from './admin-credentials.js';
 import { GoogleGenAI } from '@google/genai';
 import {
   existsSync,
@@ -106,10 +107,11 @@ function writeDataFile(data) {
   renameSync(tempFile, FILE_SEARCH_DATA_FILE);
 }
 
-export function readFileSearchData() {
-  if (!existsSync(FILE_SEARCH_DATA_FILE)) return null;
+export function readFileSearchData(credential = readGeminiCredential()) {
+  if (!credential.apiKey || !existsSync(FILE_SEARCH_DATA_FILE)) return null;
   try {
-    return JSON.parse(readFileSync(FILE_SEARCH_DATA_FILE, 'utf-8'));
+    const data = JSON.parse(readFileSync(FILE_SEARCH_DATA_FILE, 'utf-8'));
+    return (data.credentialId ?? null) === credential.credentialId ? data : null;
   } catch {
     return null;
   }
@@ -195,30 +197,29 @@ async function deleteStoreQuietly(ai, storeName, reason) {
     });
     console.log(`🧹  Deleted ${reason} store: ${storeName}`);
   } catch (err) {
-    console.warn(`⚠️   Could not delete ${reason} store ${storeName}: ${err.message}`);
+    console.warn(`⚠️   Could not delete ${reason} File Search store.`);
   }
 }
 
 /**
  * Check the wiki and create an atomically-swapped File Search store if needed.
  *
- * @param {{force?: boolean, checkIntervalSeconds?: number}} options
+ * @param {{force?: boolean, checkIntervalSeconds?: number, credential?: {apiKey: string, credentialId: string|null}}} options
  * @returns {Promise<string>} Active File Search store resource name.
  */
 export async function buildAndSaveFileSearchStore({
   force = false,
-  checkIntervalSeconds = DEFAULT_CHECK_INTERVAL_SECONDS
+  checkIntervalSeconds = DEFAULT_CHECK_INTERVAL_SECONDS,
+  credential = readGeminiCredential()
 } = {}) {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY is not set.');
-  }
+  if (!credential.apiKey) throw new Error('Gemini is not configured.');
 
   console.log('📚  Collecting English wiki markdown files...');
   const documents = collectWikiDocuments();
   const contentHash = calculateContentHash(documents);
   const contentChars = documents.reduce((sum, document) => sum + document.content.length, 0);
-  const oldData = readFileSearchData();
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const oldData = readFileSearchData(credential);
+  const ai = new GoogleGenAI({ apiKey: credential.apiKey });
   const now = new Date();
   const nextCheckAt = new Date(now.getTime() + checkIntervalSeconds * 1000).toISOString();
 
@@ -235,7 +236,7 @@ export async function buildAndSaveFileSearchStore({
       console.log('✅  Wiki content is unchanged; keeping the existing File Search store.');
       return oldData.storeName;
     } catch (err) {
-      console.warn(`⚠️   Existing File Search store is unavailable: ${err.message}`);
+      console.warn('⚠️   Existing File Search store is unavailable.');
     }
   }
 
@@ -255,6 +256,7 @@ export async function buildAndSaveFileSearchStore({
     const uploadedDocuments = await uploadDocuments(ai, newStore.name, documents);
     const store = await ai.fileSearchStores.get({ name: newStore.name });
     const data = {
+      credentialId: credential.credentialId,
       storeName: newStore.name,
       displayName: store.displayName || newStore.displayName || 'nuvio-wiki',
       embeddingModel: store.embeddingModel || EMBEDDING_MODEL,
@@ -288,9 +290,14 @@ export async function buildAndSaveFileSearchStore({
 async function main() {
   try {
     const force = process.argv.includes('--force');
-    await buildAndSaveFileSearchStore({ force });
+    const credential = readGeminiCredential();
+    if (!credential.apiKey) {
+      console.error('❌  Configure Gemini in the environment or admin dashboard first.');
+      process.exit(1);
+    }
+    await buildAndSaveFileSearchStore({ force, credential });
   } catch (err) {
-    console.error(`❌  Failed to refresh File Search: ${err.message}`);
+    console.error('❌  Failed to refresh File Search. Check the Gemini configuration and service logs.');
     process.exit(1);
   }
 }

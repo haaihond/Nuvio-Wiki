@@ -9,6 +9,8 @@
     "docs:dev": "npm run docs:mermaid && vitepress dev docs",
     "docs:build": "npm run docs:mermaid && vitepress build docs && node scripts/check-internal-links.mjs",
     "docs:preview": "vitepress preview docs",
+    "test:admin": "node --test docs/.vitepress/theme/components/admin/insights.test.ts",
+    "test:admin-browser": "node scripts/test-admin-browser.mjs",
     "test:notebook": "node scripts/test-notebook.mjs",
     "test:wiki-proxy": "node scripts/test-wiki-proxy.mjs",
     "check:notebook": "vue-tsc -p docs/.vitepress/theme",

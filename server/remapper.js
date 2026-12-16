@@ -136,10 +136,16 @@ async function readJson(response) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+export function isRemapperConfigured(env) {
+  return Boolean(settings(env));
+}
+
 export function createRemapperHandler({ env = process.env, request = fetch } = {}) {
-  const config = settings(env);
   let inFlight = 0;
   return async (req, res) => {
+    // Read the dashboard overlay once per request, keeping the concurrency
+    // budget shared across credential changes and in-flight calls.
+    const config = settings(env);
     res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     const check = req.method === 'GET';
     if (!config) return res.status(check ? 200 : 503).json({ enabled: false });

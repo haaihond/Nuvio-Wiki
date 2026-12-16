@@ -44,7 +44,7 @@ const CONTENT_STRING_FIELDS = [
   'nextCheckAt',
   'cacheExpiresAt'
 ];
-const INTEGRATION_FIELDS = ['gemini', 'trakt', 'simkl', 'tmdb'];
+const INTEGRATION_FIELDS = ['gemini', 'trakt', 'simkl', 'tmdb', 'remapper', 'penguplay'];
 
 function clampInteger(value, fallback, minimum, maximum) {
   const parsed = Number(value);

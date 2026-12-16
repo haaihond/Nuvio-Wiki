@@ -21,7 +21,7 @@ import {
 } from './quickstart/services.js';
 import { getStatusOverview } from './status.js';
 import { createTraktOAuthStateStore } from './trakt-oauth.js';
-import { createRemapperHandler } from './remapper.js';
+import { createRemapperHandler, isRemapperConfigured } from './remapper.js';
 import {
   buildSimklAuthorizationUrl,
   createSimklOAuthStateStore,
@@ -34,6 +34,11 @@ import {
   TurnstileError,
   verifyTurnstileToken
 } from './penguplay.js';
+import {
+  adminDatabaseFile,
+  createIntegrationCredentials,
+  CredentialUpdateError
+} from './admin-credentials.js';
 import {
   createAdminDataStore,
   DEFAULT_ADMIN_TRAFFIC_MAX_ENTRIES
@@ -77,9 +82,7 @@ const CACHE_FILE = process.env.CACHE_DATA_FILE
 const METADATA_CACHE_DB_FILE = process.env.METADATA_CACHE_DB_FILE
   ? resolve(process.env.METADATA_CACHE_DB_FILE)
   : join(__dirname, 'metadata-cache.sqlite');
-const ADMIN_DATA_DB_FILE = process.env.ADMIN_DATA_DB_FILE
-  ? resolve(process.env.ADMIN_DATA_DB_FILE)
-  : join(__dirname, 'admin-data.sqlite');
+const ADMIN_DATA_DB_FILE = adminDatabaseFile();
 const PROFILE_SHARE_DB_FILE = process.env.PROFILE_SHARE_DB_FILE
   ? resolve(process.env.PROFILE_SHARE_DB_FILE)
   : join(__dirname, 'profile-shares.sqlite');
@@ -127,17 +130,18 @@ if (!['file-search', 'cache'].includes(KNOWLEDGE_MODE)) {
   process.exit(1);
 }
 
-if (!process.env.GEMINI_API_KEY) {
-  console.error('❌  GEMINI_API_KEY is not set. Copy .env.example to .env and add your key.');
-  process.exit(1);
-}
-
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 const adminData = createAdminDataStore({
   file: ADMIN_DATA_DB_FILE,
   maxTrafficEntries: ADMIN_TRAFFIC_MAX_ENTRIES
 });
 const adminSecurity = createAdminSecurity();
+const credentials = createIntegrationCredentials({ persistence: adminData });
+const remapperSettings = {
+  REMAPPER_ENABLED: process.env.REMAPPER_ENABLED,
+  REMAPPER_URL: process.env.REMAPPER_URL,
+  get REMAPPER_API_KEY() { return credentials.get('REMAPPER_API_KEY'); }
+};
+let geminiClient = null;
 const requestMetrics = createRequestMetrics({ persistence: adminData });
 const pageFeedback = createPageFeedbackStore({ persistence: adminData });
 const setupDoctorFeedback = createSetupDoctorFeedbackStore({ persistence: adminData });
@@ -190,10 +194,11 @@ if (metadataCache.migratedEntries > 0) {
 let rebuildPromise = null;
 
 /** Read cache.json and return its parsed data, or null if missing/corrupt. */
-function readCacheData() {
-  if (!existsSync(CACHE_FILE)) return null;
+function readCacheData(credential = credentials.gemini()) {
+  if (!credential.apiKey || !existsSync(CACHE_FILE)) return null;
   try {
-    return JSON.parse(readFileSync(CACHE_FILE, 'utf-8'));
+    const data = JSON.parse(readFileSync(CACHE_FILE, 'utf-8'));
+    return (data.credentialId ?? null) === credential.credentialId ? data : null;
   } catch {
     return null;
   }
@@ -216,8 +221,8 @@ function isCacheValid(data) {
  *
  * @returns {Promise<string | null>} Cache name, or null if rebuild fails.
  */
-async function ensureCache() {
-  const data = readCacheData();
+async function ensureCache(credential) {
+  const data = readCacheData(credential);
 
   if (isCacheValid(data)) {
     return data.name;
@@ -226,7 +231,7 @@ async function ensureCache() {
   // Cache is missing or expired — rebuild (or join an in-progress rebuild).
   if (!rebuildPromise) {
     console.log('⚠️   Cache expired or missing — triggering lazy rebuild...');
-    rebuildPromise = buildAndSaveCache()
+    rebuildPromise = buildAndSaveCache(undefined, credential)
       .finally(() => {
         rebuildPromise = null;
       });
@@ -238,7 +243,7 @@ async function ensureCache() {
     const newCacheName = await rebuildPromise;
     return newCacheName;
   } catch (err) {
-    console.error('❌  Lazy cache rebuild failed:', err.message);
+    console.error('❌  Lazy cache rebuild failed.');
     return null;
   }
 }
@@ -249,8 +254,8 @@ async function ensureCache() {
  *
  * @returns {Promise<string | null>} File Search store name, or null on failure.
  */
-async function ensureFileSearchStore() {
-  const data = readFileSearchData();
+async function ensureFileSearchStore(credential) {
+  const data = readFileSearchData(credential);
 
   if (isFileSearchDataFresh(data)) {
     return data.storeName;
@@ -258,7 +263,7 @@ async function ensureFileSearchStore() {
 
   if (!rebuildPromise) {
     console.log('⚠️   File Search store missing or due for a content check...');
-    rebuildPromise = buildAndSaveFileSearchStore()
+    rebuildPromise = buildAndSaveFileSearchStore({ credential })
       .finally(() => {
         rebuildPromise = null;
       });
@@ -269,7 +274,7 @@ async function ensureFileSearchStore() {
   try {
     return await rebuildPromise;
   } catch (err) {
-    console.error('❌  File Search refresh failed:', err.message);
+    console.error('❌  File Search refresh failed.');
     if (data?.storeName) {
       console.warn('⚠️   Continuing with the previous File Search store.');
       return data.storeName;
@@ -278,8 +283,8 @@ async function ensureFileSearchStore() {
   }
 }
 
-function ensureKnowledge() {
-  return KNOWLEDGE_MODE === 'cache' ? ensureCache() : ensureFileSearchStore();
+function ensureKnowledge(credential) {
+  return KNOWLEDGE_MODE === 'cache' ? ensureCache(credential) : ensureFileSearchStore(credential);
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────
@@ -313,6 +318,19 @@ function getOAuthRedirectUri(req, provider) {
   const providerLabel = ({ simkl: 'Simkl', penguplay: 'PenguPlay', trakt: 'Trakt' })[provider] || provider;
   console.log(`[${providerLabel} API] Generated redirect URI: ${uri}`);
   return uri;
+}
+
+// Only return the end-user token response. Do not relay arbitrary provider
+// fields such as a reflected OAuth request containing the application's secret.
+function oauthTokensForBrowser(data) {
+  if (typeof data?.access_token !== 'string' || !data.access_token) {
+    throw new Error('Invalid OAuth token response.');
+  }
+  const tokens = {};
+  for (const field of ['access_token', 'refresh_token', 'expires_in', 'created_at', 'token_type', 'scope']) {
+    if (['string', 'number'].includes(typeof data[field])) tokens[field] = data[field];
+  }
+  return tokens;
 }
 
 function getRedirectUri(req) {
@@ -426,7 +444,7 @@ function readMetadataCacheStats() {
 }
 
 function buildAdminOverview(session) {
-  const fileSearchData = readFileSearchData();
+  const fileSearchData = readFileSearchData(credentials.gemini());
   const cacheData = readCacheData();
   const docs = readEnglishContentStats();
   const metadata = readMetadataCacheStats();
@@ -434,10 +452,13 @@ function buildAdminOverview(session) {
   const fileSearchLoaded = Boolean(fileSearchData?.storeName);
   const knowledgeLoaded = KNOWLEDGE_MODE === 'file-search' ? fileSearchLoaded : cacheLoaded;
   const integrations = {
-    gemini: Boolean(process.env.GEMINI_API_KEY),
-    trakt: Boolean(process.env.TRAKT_CLIENT_ID && process.env.TRAKT_CLIENT_SECRET),
-    simkl: Boolean(process.env.SIMKL_CLIENT_ID && process.env.SIMKL_CLIENT_SECRET),
-    tmdb: Boolean(process.env.TMDB_API_KEY)
+    gemini: Boolean(credentials.get('GEMINI_API_KEY')),
+    trakt: Boolean(credentials.get('TRAKT_CLIENT_ID') && credentials.get('TRAKT_CLIENT_SECRET')),
+    simkl: Boolean(credentials.get('SIMKL_CLIENT_ID') && credentials.get('SIMKL_CLIENT_SECRET')),
+    tmdb: Boolean(credentials.get('TMDB_API_KEY')),
+    remapper: isRemapperConfigured(remapperSettings),
+    penguplay: Boolean(credentials.get('TURNSTILE_SITE_KEY')
+      && credentials.get('TURNSTILE_SECRET_KEY') && credentials.get('PENGUPLAY_CREATION_KEY'))
   };
   const content = {
     knowledgeLoaded,
@@ -553,6 +574,7 @@ function buildAdminOverview(session) {
       ...integrations,
       adminDashboard: adminSecurity.isConfigured()
     },
+    credentials: credentials.snapshot(),
     pageFeedback: pageFeedback.snapshot(),
     setupDoctorFeedback: setupDoctorFeedback.snapshot(),
     serverLogs: serverLogs.snapshot(),
@@ -561,7 +583,12 @@ function buildAdminOverview(session) {
       failedAttempts: securitySnapshot.counters?.unlockFailed || 0,
       rateLimitedAttempts: securitySnapshot.counters?.rateLimitedAttempts || 0,
       lastFailedAt: lastAdminFailureAt,
-      currentSessionExpiresAt: session?.expiresAt || null
+      // Login sets a fixed cookie lifetime; a server-side idle extension does
+      // not refresh that cookie or extend the browser's display deadline.
+      currentSessionExpiresAt: session ? new Date(Math.min(
+        Date.parse(session.idleExpiresAt),
+        Date.parse(session.createdAt) + getAdminCookieOptions().maxAge
+      )).toISOString() : null
     }
   };
 }
@@ -600,6 +627,27 @@ app.use(cors({
   allowedHeaders: ['Content-Type'],
   credentials: true
 }));
+
+app.use('/api/admin', (_req, res, next) => {
+  res.set({
+    'Cache-Control': 'no-store, max-age=0',
+    Pragma: 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'"
+  });
+  next();
+});
+
+// A parser exception can include part of a submitted secret in development.
+// Always use the same bounded body policy as the production admin proxy.
+app.use('/api/admin', express.json({ limit: '4kb', inflate: false }));
+app.use('/api/admin', (error, _req, res, _next) => {
+  return res.status(error.type === 'entity.too.large' ? 413 : 400)
+    .json({ error: 'Invalid admin request.' });
+});
 
 // This route intentionally accepts larger payloads, so its parser must run
 // before the global 64 KB parser consumes (or rejects) the request stream.
@@ -642,19 +690,6 @@ app.use('/api/penguplay', (_req, res, next) => {
     'X-Frame-Options': 'DENY',
     'X-Robots-Tag': 'noindex, nofollow',
     'Referrer-Policy': 'no-referrer'
-  });
-  next();
-});
-
-app.use('/api/admin', (_req, res, next) => {
-  res.set({
-    'Cache-Control': 'no-store, max-age=0',
-    Pragma: 'no-cache',
-    'X-Content-Type-Options': 'nosniff',
-    'X-Frame-Options': 'DENY',
-    'X-Robots-Tag': 'noindex, nofollow',
-    'Referrer-Policy': 'no-referrer',
-    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'"
   });
   next();
 });
@@ -754,6 +789,14 @@ const adminUnlockLimiter = rateLimit({
   }
 });
 
+const credentialWriteLimiter = rateLimit({
+  windowMs: 5 * 60_000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many changes. Please try again later.' }
+});
+
 // ── Routes ──────────────────────────────────────────────────────────────
 
 app.post('/api/admin/session', adminUnlockLimiter, (req, res) => {
@@ -797,6 +840,35 @@ app.delete('/api/admin/session', (req, res) => {
 
 app.get('/api/admin/overview', requireAdminSession, (req, res) => {
   res.json(buildAdminOverview(req.adminSession));
+});
+
+app.get('/api/admin/credentials', requireAdminSession, (_req, res) => {
+  res.json(credentials.snapshot());
+});
+
+app.post('/api/admin/credentials', requireAdminSession, credentialWriteLimiter, (req, res) => {
+  // Unlike login, credential changes require an explicit browser origin.
+  const origin = URL.parse(req.get('origin') || '');
+  if (!origin || !hasAllowedAdminOrigin(req)
+    || (origin.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname))
+    || (req.get('sec-fetch-site') && req.get('sec-fetch-site') !== 'same-origin')) {
+    return hideAdminEndpoint(res);
+  }
+  if (!req.is('application/json')) return res.status(400).json({ error: 'JSON is required.' });
+  if (rebuildPromise && Object.hasOwn(req.body?.changes ?? {}, 'GEMINI_API_KEY')) {
+    return res.status(409).json({ error: 'Wait for the knowledge refresh to finish and try again.' });
+  }
+  try {
+    const result = credentials.update(req.body);
+    if (Object.hasOwn(req.body.changes, 'GEMINI_API_KEY')) geminiClient = null;
+    console.info('[Admin] Integration credentials updated:', Object.keys(req.body.changes).join(', '));
+    return res.json(result);
+  } catch (error) {
+    if (error instanceof CredentialUpdateError) {
+      return res.status(error.status).json({ error: error.message });
+    }
+    return res.status(503).json({ error: 'Credential storage is unavailable.' });
+  }
 });
 
 app.post('/api/setup-doctor/feedback', feedbackLimiter, (req, res) => {
@@ -885,13 +957,14 @@ app.get('/api/status', async (req, res) => {
 
 app.get('/api/ai/health', (_req, res) => {
   const cacheData = readCacheData();
-  const fileSearchData = readFileSearchData();
+  const fileSearchData = readFileSearchData(credentials.gemini());
   const cacheValid = isCacheValid(cacheData);
   const fileSearchLoaded = Boolean(fileSearchData?.storeName);
   const knowledgeLoaded = KNOWLEDGE_MODE === 'cache' ? cacheValid : fileSearchLoaded;
 
   res.json({
     status: 'ok',
+    configured: Boolean(credentials.get('GEMINI_API_KEY')),
     model: GEMINI_MODEL,
     knowledgeMode: KNOWLEDGE_MODE,
     knowledgeLoaded,
@@ -907,7 +980,7 @@ app.get('/api/ai/health', (_req, res) => {
 });
 
 app.get('/api/penguplay/turnstile-config', (_req, res) => {
-  const siteKey = process.env.TURNSTILE_SITE_KEY;
+  const siteKey = credentials.get('TURNSTILE_SITE_KEY');
   if (!siteKey) {
     return res.status(503).json({ error: 'Human verification is not configured on this server yet.' });
   }
@@ -916,9 +989,9 @@ app.get('/api/penguplay/turnstile-config', (_req, res) => {
 });
 
 app.post('/api/penguplay/create', penguplayCreateLimiter, async (req, res) => {
-  const siteKey = process.env.TURNSTILE_SITE_KEY;
-  const secretKey = process.env.TURNSTILE_SECRET_KEY;
-  const creationKey = process.env.PENGUPLAY_CREATION_KEY;
+  const siteKey = credentials.get('TURNSTILE_SITE_KEY');
+  const secretKey = credentials.get('TURNSTILE_SECRET_KEY');
+  const creationKey = credentials.get('PENGUPLAY_CREATION_KEY');
   if (!siteKey || !secretKey || !creationKey) {
     return res.status(503).json({ error: 'PenguPlay setup is not configured on this server yet.' });
   }
@@ -962,7 +1035,7 @@ app.post('/api/penguplay/create', penguplayCreateLimiter, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     return res.json({ receipt });
   } catch (error) {
-    console.error('[PenguPlay] User creation failed:', error.message || error);
+    console.error('[PenguPlay] User creation failed.');
     return res.status(502).json({ error: 'PenguPlay could not create the add-on. Please try again.' });
   }
 });
@@ -1036,7 +1109,7 @@ app.post('/api/ai/setup', setupLimiter, async (req, res) => {
 
 app.post('/api/trakt/login-url', async (req, res) => {
   try {
-    const clientId = process.env.TRAKT_CLIENT_ID;
+    const clientId = credentials.get('TRAKT_CLIENT_ID');
     if (!clientId) {
       return res.status(500).json({ error: 'TRAKT_CLIENT_ID is not configured on the server.' });
     }
@@ -1059,8 +1132,8 @@ app.post('/api/trakt/login-url', async (req, res) => {
 
 app.get('/api/trakt/callback', async (req, res) => {
   try {
-    const clientId = process.env.TRAKT_CLIENT_ID;
-    const clientSecret = process.env.TRAKT_CLIENT_SECRET;
+    const clientId = credentials.get('TRAKT_CLIENT_ID');
+    const clientSecret = credentials.get('TRAKT_CLIENT_SECRET');
     if (!clientId || !clientSecret) {
       return res.status(500).send('TRAKT_CLIENT_ID or TRAKT_CLIENT_SECRET is not configured on the server.');
     }
@@ -1095,11 +1168,10 @@ app.get('/api/trakt/callback', async (req, res) => {
     });
 
     if (!response.ok) {
-      const errText = await response.text();
-      return res.status(500).send(`Trakt token exchange failed: ${errText}`);
+      return res.status(502).type('text/plain').send('Trakt token exchange failed.');
     }
 
-    const tokens = await response.json();
+    const tokens = oauthTokensForBrowser(await response.json());
 
     res.setHeader('Content-Type', 'text/html');
     res.send(`
@@ -1121,7 +1193,7 @@ app.get('/api/trakt/callback', async (req, res) => {
                 status: 'success',
                 state: ${JSON.stringify(stateStr)},
                 client_id: ${JSON.stringify(clientId)},
-                tokens: ${JSON.stringify(tokens)}
+                tokens: ${JSON.stringify(tokens).replaceAll('<', '\\u003c')}
               }, ${JSON.stringify(returnOrigin)});
               window.close();
             } else {
@@ -1136,14 +1208,14 @@ app.get('/api/trakt/callback', async (req, res) => {
       </html>
     `);
   } catch (error) {
-    res.status(500).send(`Server error: ${error.message}`);
+    res.status(502).type('text/plain').send('Trakt token exchange failed.');
   }
 });
 
 app.post('/api/trakt/refresh', async (req, res) => {
   try {
-    const clientId = process.env.TRAKT_CLIENT_ID;
-    const clientSecret = process.env.TRAKT_CLIENT_SECRET;
+    const clientId = credentials.get('TRAKT_CLIENT_ID');
+    const clientSecret = credentials.get('TRAKT_CLIENT_SECRET');
     if (!clientId || !clientSecret) {
       return res.status(500).json({ error: 'TRAKT_CLIENT_ID or TRAKT_CLIENT_SECRET is not configured on the server.' });
     }
@@ -1171,22 +1243,21 @@ app.post('/api/trakt/refresh', async (req, res) => {
     });
 
     if (!response.ok) {
-      const errText = await response.text();
-      return res.status(response.status).json({ error: `Trakt token refresh failed: ${errText}` });
+      return res.status(response.status).json({ error: 'Trakt token refresh failed.' });
     }
 
-    const tokens = await response.json();
+    const tokens = oauthTokensForBrowser(await response.json());
     res.json(tokens);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(502).json({ error: 'Trakt token refresh failed.' });
   }
 });
 
 app.post('/api/simkl/login-url', async (req, res) => {
   res.set({ 'Cache-Control': 'no-store, max-age=0', Pragma: 'no-cache' });
   try {
-    const clientId = process.env.SIMKL_CLIENT_ID;
-    const clientSecret = process.env.SIMKL_CLIENT_SECRET;
+    const clientId = credentials.get('SIMKL_CLIENT_ID');
+    const clientSecret = credentials.get('SIMKL_CLIENT_SECRET');
     if (!clientId || !clientSecret) {
       return res.status(500).json({
         error: 'SIMKL_CLIENT_ID or SIMKL_CLIENT_SECRET is not configured on the server.'
@@ -1215,8 +1286,8 @@ app.post('/api/simkl/login-url', async (req, res) => {
 app.get('/api/simkl/callback', async (req, res) => {
   res.set({ 'Cache-Control': 'no-store, max-age=0', Pragma: 'no-cache' });
   try {
-    const clientId = process.env.SIMKL_CLIENT_ID;
-    const clientSecret = process.env.SIMKL_CLIENT_SECRET;
+    const clientId = credentials.get('SIMKL_CLIENT_ID');
+    const clientSecret = credentials.get('SIMKL_CLIENT_SECRET');
     if (!clientId || !clientSecret) {
       return res.status(500).type('text/plain').send(
         'SIMKL_CLIENT_ID or SIMKL_CLIENT_SECRET is not configured on the server.'
@@ -1261,18 +1332,22 @@ app.get('/api/simkl/callback', async (req, res) => {
     res.send(renderSimklOAuthCallback({
       state: stateStr,
       clientId,
-      tokens,
+      tokens: oauthTokensForBrowser(tokens),
       returnOrigin: oauthTransaction.returnOrigin
     }));
   } catch (error) {
-    console.error('[Simkl API] OAuth callback failed:', error.message || error);
+    console.error('[Simkl API] OAuth callback failed.');
     res.status(502).type('text/plain').send(
-      error.message || 'Simkl authorization failed while exchanging the access token.'
+      'Simkl authorization failed while exchanging the access token.'
     );
   }
 });
 
 app.post('/api/ai/chat', perMinute, perHour, async (req, res) => {
+  const credential = credentials.gemini();
+  if (!credential.apiKey) {
+    return res.status(503).json({ error: 'The wiki assistant is not configured.' });
+  }
   try {
     const { messages } = req.body;
 
@@ -1302,7 +1377,14 @@ app.post('/api/ai/chat', perMinute, perHour, async (req, res) => {
 
     // Ensure the configured knowledge backend is available. A first-time File
     // Search build can take a little while; concurrent callers share one build.
-    const knowledgeName = await ensureKnowledge();
+    if (!geminiClient || geminiClient.generation !== credential.credentialId) {
+      geminiClient = {
+        generation: credential.credentialId,
+        ai: new GoogleGenAI({ apiKey: credential.apiKey })
+      };
+    }
+    const { ai } = geminiClient;
+    const knowledgeName = await ensureKnowledge(credential);
 
     // Build the request config. Only the private File Search store is enabled;
     // Google Search and every other external tool remain disabled.
@@ -1354,32 +1436,27 @@ app.post('/api/ai/chat', perMinute, perHour, async (req, res) => {
     res.write('data: [DONE]\n\n');
     res.end();
   } catch (err) {
-    console.error('Chat error:', err);
-
-    // If headers haven't been sent, send JSON error
+    // Provider error bodies and SDK objects can include credentials.
+    console.error('Chat request failed.');
+    const failure = { error: 'The wiki assistant is temporarily unavailable.' };
     if (!res.headersSent) {
-      const status = err.status || err.httpStatusCode || 500;
-      return res.status(status).json({
-        error: err.message || 'An error occurred while processing your request.'
-      });
+      return res.status(err?.status === 429 ? 429 : 502).json(failure);
     }
-
-    // If streaming already started, send error event
-    res.write(`data: ${JSON.stringify({ error: err.message || 'Stream error' })}\n\n`);
+    res.write(`data: ${JSON.stringify(failure)}\n\n`);
     res.end();
   }
 });
 
 // Same-origin, optional identity lookups. Stay inside the existing proxy
 // location and metadata limits, but keep the smaller global JSON body cap.
-const remapper = createRemapperHandler();
+const remapper = createRemapperHandler({ env: remapperSettings });
 app.route('/api/trakt/remapper')
   .get(metadataPerMinute, metadataPerHour, remapper)
   .post(metadataPerMinute, metadataPerHour, remapper);
 
 // ── Metadata Enrichment for Trakt Bridge ──────────────────────────────────
 app.get('/api/trakt/tmdb-config', (req, res) => {
-  res.json({ hasKey: !!process.env.TMDB_API_KEY });
+  res.json({ hasKey: !!credentials.get('TMDB_API_KEY') });
 });
 
 function timeoutError(message) {
@@ -1427,7 +1504,7 @@ async function fetchScheduledJson(url, { headers, signal, service }) {
 }
 
 async function fetchTmdb(path, queryParams = {}, signal) {
-  const apiKey = process.env.TMDB_API_KEY;
+  const apiKey = credentials.get('TMDB_API_KEY');
   if (!apiKey) {
     throw new Error('TMDB_API_KEY is not configured on the server.');
   }
@@ -1487,7 +1564,7 @@ async function resolveMetadata(item, { signal }) {
   let resolvedImdbId = item.imdbId;
   let sawTransientFailure = false;
 
-  if (process.env.TMDB_API_KEY) {
+  if (credentials.get('TMDB_API_KEY')) {
     try {
       if (!resolvedTmdbId && item.imdbId) {
         const findRes = await fetchTmdb(
@@ -1627,14 +1704,16 @@ app.post('/api/trakt/enrich-metadata', async (req, res) => {
 // ── Start ───────────────────────────────────────────────────────────────
 app.listen(PORT, () => {
   const cacheData = readCacheData();
-  const fileSearchData = readFileSearchData();
+  const fileSearchData = readFileSearchData(credentials.gemini());
   const cacheValid = isCacheValid(cacheData);
   console.log(`\n🤖  Nuvio Wiki AI server running on http://localhost:${PORT}`);
   console.log(`📦  Model: ${GEMINI_MODEL}`);
   console.log(`🧠  Knowledge mode: ${KNOWLEDGE_MODE}`);
   console.log(`🔗  CORS origin: ${ALLOWED_ORIGIN}`);
 
-  if (KNOWLEDGE_MODE === 'file-search' && fileSearchData?.storeName) {
+  if (!credentials.get('GEMINI_API_KEY')) {
+    console.log('Wiki assistant disabled until Gemini is configured.');
+  } else if (KNOWLEDGE_MODE === 'file-search' && fileSearchData?.storeName) {
     console.log(`✅  File Search store loaded: ${fileSearchData.storeName}`);
     console.log(`⏰  Next content check: ${fileSearchData.nextCheckAt}`);
   } else if (KNOWLEDGE_MODE === 'file-search') {

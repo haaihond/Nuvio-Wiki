@@ -3,8 +3,21 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
+const CREDENTIALS_KEY_NAME = 'encrypted_integration_credentials';
 const METRICS_KEY_NAME = 'metrics_anonymization_key';
 export const DEFAULT_ADMIN_TRAFFIC_MAX_ENTRIES = 500_000;
+
+// Refresh jobs need only this ciphertext, not the traffic/feedback tables.
+// Never create an empty database or alter retention from a maintenance job.
+export function readCredentialEnvelope(file) {
+  const db = new Database(file, { readonly: true, fileMustExist: true });
+  try {
+    return db.prepare('SELECT value FROM admin_data_meta WHERE key = ?')
+      .get(CREDENTIALS_KEY_NAME)?.value ?? null;
+  } finally {
+    db.close();
+  }
+}
 
 function parseEntry(row) {
   try {
@@ -87,6 +100,17 @@ export function createAdminDataStore({
     INSERT INTO admin_data_meta (key, value) VALUES (?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `);
+
+  // Compare under SQLite's write lock; a stale writer must not silently replace
+  // a newer encrypted record. Raw integration values never enter SQLite.
+  const loadCredentialEnvelope = () => getMeta.get(CREDENTIALS_KEY_NAME)?.value ?? null;
+  const clearEnvelope = db.prepare('DELETE FROM admin_data_meta WHERE key = ?');
+  const saveCredentialEnvelope = db.transaction((expected, next) => {
+    if (loadCredentialEnvelope() !== expected) return false;
+    if (next === null) clearEnvelope.run(CREDENTIALS_KEY_NAME);
+    else setMeta.run(CREDENTIALS_KEY_NAME, next);
+    return true;
+  });
 
   let anonymizationKey = null;
   const storedKey = getMeta.get(METRICS_KEY_NAME)?.value;
@@ -227,6 +251,8 @@ export function createAdminDataStore({
     databaseFile,
     trafficRetentionLimit: trafficLimit,
     anonymizationKey: Buffer.from(anonymizationKey),
+    loadCredentialEnvelope,
+    saveCredentialEnvelope: saveCredentialEnvelope.immediate,
     loadRequestMetrics() {
       return selectRequestMetrics.all().map((row) => ({
         timestamp: row.recorded_at,

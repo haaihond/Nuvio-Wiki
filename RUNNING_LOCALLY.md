@@ -92,7 +92,7 @@ On macOS or Linux:
 cp server/.env.example server/.env
 ```
 
-Open `server/.env` and replace the placeholder `GEMINI_API_KEY`. Keep these local defaults unchanged:
+Open `server/.env`. Keep these local defaults unchanged:
 
 ```dotenv
 PORT=3001
@@ -100,7 +100,14 @@ ALLOWED_ORIGIN=http://localhost:5173
 KNOWLEDGE_MODE=file-search
 ```
 
-The Gemini key is required because the backend exits when it is missing. Trakt, Simkl, TMDB, and the private admin secret are optional; configure them only when working on those features. Never commit `server/.env`.
+The backend can start without provider keys. Only the assistant requires Gemini.
+Configure keys in `server/.env` or leave the provider fields blank and set a
+[strong dashboard secret](server/README.md#private-admin-dashboard).
+Once the server is running, unlock the dashboard from **Search Docs** and
+select **API keys**. You can set missing values, then replace or remove
+only those saved in the dashboard. Read the
+[key storage and rotation guidance](server/README.md#managing-integration-keys)
+before saving your first key. Never commit `server/.env` or a local database.
 
 Start the website and backend together from the repository root:
 
@@ -148,6 +155,8 @@ Run these from the repository root unless noted otherwise.
 | `npm run docs:build` | Build the production website and validate internal links |
 | `npm run docs:preview` | Preview the most recent production build locally |
 | `npm run check:notebook` | Type-check the Notebook shell, its framework adapter and the Vue tools |
+| `npm run test:admin` | Check dashboard metrics, limits and priority links |
+| `npm run test:admin-browser` | Exercise Search Docs, session privacy, mobile layouts and key management in the latest build against a temporary backend with synthetic keys and no live provider calls |
 | `npm run test:notebook` | Exercise the most recent build with Chromium on loopback |
 | `npm run test:wiki-proxy` | Test the VitePress dev server at `/wiki/` against a temporary backend. Stop any local server on port 3001 first. |
 | `npm run test:badge-editor` | Check badge matching, serialization and keyword rules |
@@ -182,7 +191,7 @@ The website and backend have separate package files and separate `node_modules` 
 
 ### The backend stops immediately
 
-Read the backend error in the terminal. The most common cause is a missing or unchanged `GEMINI_API_KEY` in `server/.env`.
+Read the backend error in the terminal. Check the port, the knowledge mode, and whether the local database directory is writable. A missing Gemini key disables chat, not the backend.
 
 You can also start the backend by itself for clearer output:
 
