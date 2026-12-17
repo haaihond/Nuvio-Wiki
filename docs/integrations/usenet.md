@@ -59,6 +59,14 @@ If you add a backup provider, choose one on a different *backbone* (the underlyi
    - Verify that the indexer URL is entered correctly.
    - Check whether the API path is correct for your indexer. Some indexers, such as altHUB, may require a leading slash in the API path (e.g., `/api`).
 
+### Customize how Usenet results look (optional) [Android TV Only]
+
+1. On your TV, go to **Settings → Integrations → Usenet → Search results** and turn on **Use Debrid formatting**. You can use this feature without a Debrid account.
+2. To edit the templates, go back to **Settings → Integrations → Connected Services**. Under **Formatting**, select **Web editor → Open web editor**.
+3. Scan the QR code with your phone, or open the address shown on the TV in a browser on a computer connected to the same network.
+
+To return to the usual Usenet layout, turn off **Use Debrid formatting**. Choose **Reset formatting** only if you want to restore the default templates for every source that uses them.
+
 ## Finally
 
 You're all set! The page offers several other settings to tweak. These already have their own descriptions, so I won't go over them here.
