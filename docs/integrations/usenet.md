@@ -59,6 +59,33 @@ If you add a backup provider, choose one on a different *backbone* (the underlyi
    - Verify that the indexer URL is entered correctly.
    - Check whether the API path is correct for your indexer. Some indexers, such as altHUB, may require a leading slash in the API path (e.g., `/api`).
 
+### Step 4: Choose how Usenet results are sorted (optional)
+
+When several releases match the same movie or episode, a **sorting profile** decides which ones appear first. On Android TV, go to **Settings → Integrations → Usenet → Search results → Sorting profile**. You can also open the **Sorting** tab when setting up Usenet from your phone.
+
+**Balanced** is a good starting point if you want high-quality releases at a manageable size. If you usually pick a release for a particular reason, such as source quality, file size, or suitability for an SDR TV, choose the profile that matches that preference.
+
+| Sorting profile | How it orders results |
+| --- | --- |
+| **Current sorting** | Keeps your existing sort order, such as best resolution, largest file, smallest file, newest post, or indexer priority. |
+| **Balanced** | Favours quality tiers and trusted release groups, with a preference for movies under **30 GB** and episodes under **5 GB**. |
+| **Best Quality** | Prioritizes remuxes, high-quality encodes, and trusted release groups. For example, a **1080p Blu-ray remux** ranks above a **4K WEB-DL**. There is no preferred size limit. |
+| **Smaller Files** | Favours 1080p web releases and efficient codecs, with a preference for movies under **12 GB** and episodes under **2 GB**. |
+| **1080p / SDR** | Favours 1080p and 720p releases without HDR or Dolby Vision labels. This is a useful starting point for an SDR TV. |
+| **Custom profile** | Lets you define quality tiers, set preferred sizes, and decide how much release-group rules affect the order. |
+
+The sizes in **Balanced** and **Smaller Files** are preferences. For example, a 35 GB movie can still appear under **Balanced**. If you want to exclude releases above a particular size, set a maximum size in the search filters.
+
+#### Create a custom sorting profile
+
+On your phone, open the **Sorting** tab, choose the preset closest to what you want, then select **Customize**.
+
+1. **Define your quality tiers.** Group the resolutions and sources you consider comparable, then put your favourite tier first. For example, if you usually choose a 1080p Blu-ray remux over a 4K WEB-DL, put the remux in the higher tier.
+2. **Set preferred sizes.** Movies and episodes have separate settings. For season packs, Nuvio uses the size per episode when the episode count is known.
+3. **Arrange your sorting priorities.** Nuvio compares them from top to bottom. Put **Quality tier** above **Within preferred size** if you want the higher tier to win first, with size deciding between releases in the same tier. Reverse those priorities if you would choose a smaller release even when a higher-quality version is available.
+4. **Add rules where they help.** For example, choose **Release group**, enter a group you trust, and select **Add score**. Place **Rule score** immediately below **Quality tier** to give that group preference within each tier. Place it above **Quality tier** if you want the group preference to outweigh the tier.
+5. **Preview and save.** Select **Preview sorting** to see how your choices order a set of sample releases. When the releases you would pick appear near the top, select **Save** to apply the profile to native Usenet results on your current TV profile.
+   
 ## Finally
 
 You're all set! The page offers several other settings to tweak. These already have their own descriptions, so I won't go over them here.
